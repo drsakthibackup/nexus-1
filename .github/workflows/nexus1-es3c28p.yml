@@ -1,0 +1,38 @@
+name: NEXUS-1 ES3C28P firmware
+
+on:
+  push:
+    paths:
+      - "firmware/esp32-companion/**"
+      - ".github/workflows/nexus1-es3c28p.yml"
+  pull_request:
+    paths:
+      - "firmware/esp32-companion/**"
+      - ".github/workflows/nexus1-es3c28p.yml"
+  workflow_dispatch:
+
+jobs:
+  build-es3c28p:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('firmware/esp32-companion/platformio.ini') }}
+          restore-keys: |
+            platformio-${{ runner.os }}-
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Build ES3C28P trial firmware
+        working-directory: firmware/esp32-companion
+        run: pio run -e es3c28p
+      - name: Upload firmware binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexus1-es3c28p-trial
+          path: firmware/esp32-companion/.pio/build/es3c28p/firmware.bin
+          if-no-files-found: error
