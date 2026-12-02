@@ -1,4 +1,4 @@
-name: NEXUS-1 ES3C28P firmware
+name: NEXUS-1 ES3C28P hardware-test firmware
 
 on:
   push:
@@ -25,14 +25,60 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"
-      - name: Install PlatformIO
-        run: pip install platformio
-      - name: Build ES3C28P trial firmware
+      - name: Install PlatformIO and esptool
+        run: |
+          pip install platformio esptool
+      - name: Build ES3C28P
         working-directory: firmware/esp32-companion
         run: pio run -e es3c28p
-      - name: Upload firmware binary
-        uses: actions/upload-artifact@v4
+      - name: Assemble complete flash package
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD="firmware/esp32-companion/.pio/build/es3c28p"
+          OUT="nexus1-es3c28p-hardware-test"
+          mkdir -p "$OUT"
+          cp "$BUILD/bootloader.bin" "$OUT/"
+          cp "$BUILD/partitions.bin" "$OUT/"
+          cp "$BUILD/boot_app0.bin" "$OUT/"
+          cp "$BUILD/firmware.bin" "$OUT/"
+          cp "$BUILD/firmware.elf" "$OUT/"
+          python -m esptool --chip esp32s3 merge_bin -o "$OUT/nexus1-es3c28p-merged.bin" --flash_mode dio --flash_freq 80m --flash_size 16MB 0x0 "$BUILD/bootloader.bin" 0x8000 "$BUILD/partitions.bin" 0xe000 "$BUILD/boot_app0.bin" 0x10000 "$BUILD/firmware.bin"
+          cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
+          NEXUS-1 ES3C28P hardware-test build
+          
+          IMPORTANT: This is a prototype diagnostic build, not the full NEXUS-1 MIDI/engine manager.
+          
+          EASIEST METHOD:
+          - Open Espressif Flash Download Tool or a compatible ESP32-S3 flashing utility.
+          - Select ESP32-S3, 16MB flash, and the merged file nexus1-es3c28p-merged.bin at address 0x0000.
+          - Use DIO / 80MHz if the utility asks for flash settings.
+          - Connect the board's programming USB-C port, select its serial port, and flash.
+          
+          ALTERNATIVE INDIVIDUAL FILES:
+          - bootloader.bin at 0x0000
+          - partitions.bin at 0x8000
+          - boot_app0.bin at 0xE000
+          - firmware.bin at 0x10000
+          
+          First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
+          After flashing, open serial monitor at 115200 baud.
+          SD test is user-triggered and does not write files. USB-MIDI host is deliberately disabled.
+          EOF
+          cat > "$OUT/BUILD-MANIFEST.txt" <<EOF
+          Target: DIYMORE / LCDWIKI ES3C28P
+          PlatformIO environment: es3c28p
+          Framework: Arduino ESP32
+          Flash: 16MB
+          Build commit: ${GITHUB_SHA}
+          Firmware scope: display/touch UI, navigation, XY touch test, SD mount/capacity diagnostic
+          Not implemented: FM1 USB-MIDI host link, engine deployment, live MIDI monitor/transmit
+          Physical hardware validation: NOT PERFORMED by CI
+          EOF
+          cd "$OUT"
+          zip -9 -r "../$OUT.zip" .
+      - uses: actions/upload-artifact@v4
         with:
-          name: nexus1-es3c28p-trial
-          path: firmware/esp32-companion/.pio/build/es3c28p/firmware.bin
+          name: nexus1-es3c28p-hardware-test
+          path: nexus1-es3c28p-hardware-test.zip
           if-no-files-found: error
