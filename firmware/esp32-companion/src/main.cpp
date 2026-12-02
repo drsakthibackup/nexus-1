@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <Wire.h>
+#include <SPI.h>
+#include <SD_MMC.h>
 #include <TFT_eSPI.h>
 
 #ifndef TOUCH_SDA
@@ -8,292 +10,155 @@
 #define TOUCH_RST 18
 #define TOUCH_INT 17
 #endif
+#ifndef SD_CLK
+#define SD_CLK 38
+#define SD_CMD 40
+#define SD_D0 39
+#define SD_D1 41
+#define SD_D2 48
+#define SD_D3 47
+#endif
 
 namespace {
-constexpr uint8_t kTouchAddress = 0x38;
-constexpr int kScreenW = 240;
-constexpr int kScreenH = 320;
-constexpr int kHeaderH = 42;
-constexpr int kNavY = 278;
-constexpr uint16_t C_BG = 0x0841;
-constexpr uint16_t C_PANEL = 0x10A2;
-constexpr uint16_t C_PANEL2 = 0x18E3;
-constexpr uint16_t C_ACCENT = 0x07FF;
-constexpr uint16_t C_GREEN = 0x3DCA;
-constexpr uint16_t C_AMBER = 0xFDC0;
-constexpr uint16_t C_TEXT = 0xFFFF;
-constexpr uint16_t C_MUTED = 0x9CF3;
-
+constexpr uint8_t TOUCH_ADDR = 0x38;
+constexpr int SW = 240, SH = 320, HEADER_H = 42, NAV_Y = 278;
+constexpr uint16_t BG=0x0841, PANEL=0x10A2, PANEL2=0x18E3, ACCENT=0x07FF;
+constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
-enum class Page : uint8_t { Home, Engines, Midi, XY, Settings };
-Page page = Page::Home;
-bool touchWasDown = false;
-uint32_t lastTouchAt = 0;
-int xyX = 120;
-int xyY = 170;
+enum class Page:uint8_t { Home, Tests, SD, XY, Settings };
+Page page=Page::Home;
+bool wasDown=false;
+uint32_t lastTap=0, touchReadyAt=0;
+int px=120, py=185;
+bool sdReady=false, sdTried=false, touchBusSeen=false;
+uint8_t touchId=0;
+uint32_t touchReads=0;
+String sdMessage="Not checked";
+uint64_t sdTotal=0, sdUsed=0;
 
 const char* pageName(Page p) {
-  switch (p) {
-    case Page::Home: return "OVERVIEW";
-    case Page::Engines: return "ENGINE LIBRARY";
-    case Page::Midi: return "MIDI MONITOR";
-    case Page::XY: return "XY CONTROL";
-    case Page::Settings: return "SETTINGS";
-  }
-  return "NEXUS-1";
+ switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::XY:return "XY TEST";case Page::Settings:return "BOARD INFO";}
+ return "NEXUS-1";
 }
-
-void textAt(const String& s, int x, int y, uint8_t size, uint16_t color) {
-  tft.setTextSize(size);
-  tft.setTextColor(color, C_PANEL);
-  tft.setCursor(x, y);
-  tft.print(s);
+void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
+ tft.setTextSize(size);tft.setTextColor(color,bg);tft.setCursor(x,y);tft.print(s);
 }
-
-void panel(int x, int y, int w, int h, uint16_t color = C_PANEL) {
-  tft.fillRoundRect(x, y, w, h, 9, color);
+void panel(int x,int y,int w,int h,uint16_t c=PANEL){tft.fillRoundRect(x,y,w,h,8,c);}
+void header(){
+ tft.fillRect(0,0,SW,HEADER_H,TFT_BLACK);
+ label("NEXUS-1",12,8,2,ACCENT,TFT_BLACK);
+ label("HW TEST 0.2",137,15,1,MUTED,TFT_BLACK);
+ tft.drawFastHLine(0,HEADER_H-1,SW,ACCENT);
 }
-
-void header() {
-  tft.fillRect(0, 0, kScreenW, kHeaderH, 0x0000);
-  tft.setTextColor(C_ACCENT, 0x0000);
-  tft.setTextSize(2);
-  tft.setCursor(12, 8);
-  tft.print("NEXUS-1");
-  tft.setTextSize(1);
-  tft.setTextColor(C_MUTED, 0x0000);
-  tft.setCursor(145, 15);
-  tft.print("TRIAL 0.1");
-  tft.drawFastHLine(0, kHeaderH - 1, kScreenW, C_ACCENT);
+void nav(){
+ tft.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
+ const char* names[]={"HOME","TEST","SD","XY","INFO"};
+ const Page pages[]={Page::Home,Page::Tests,Page::SD,Page::XY,Page::Settings};
+ for(int i=0;i<5;i++){
+  int x=i*48; bool a=page==pages[i];
+  if(a)tft.fillRoundRect(x+2,NAV_Y+4,44,34,5,PANEL2);
+  tft.setTextSize(1);tft.setTextColor(a?ACCENT:MUTED,a?PANEL2:TFT_BLACK);
+  tft.setCursor(x+(48-tft.textWidth(names[i]))/2,NAV_Y+17);tft.print(names[i]);
+ }
 }
-
-void nav() {
-  tft.fillRect(0, kNavY, kScreenW, kScreenH - kNavY, 0x0000);
-  const char* labels[] = {"HOME", "ENG", "MIDI", "XY", "SET"};
-  const Page pages[] = {Page::Home, Page::Engines, Page::Midi, Page::XY, Page::Settings};
-  for (int i = 0; i < 5; ++i) {
-    const int x = i * 48;
-    const bool active = page == pages[i];
-    if (active) tft.fillRoundRect(x + 2, kNavY + 4, 44, 34, 6, C_PANEL2);
-    tft.setTextSize(1);
-    tft.setTextColor(active ? C_ACCENT : C_MUTED, active ? C_PANEL2 : 0x0000);
-    int tw = tft.textWidth(labels[i]);
-    tft.setCursor(x + (48 - tw) / 2, kNavY + 17);
-    tft.print(labels[i]);
-  }
+void rowStatus(int y,const char* name,bool ok,const String& detail){
+ panel(10,y,220,36);
+ label(name,18,y+6,1,WHITE);
+ label(ok?"OK":"CHECK",164,y+6,1,ok?GREEN:AMBER);
+ label(detail,18,y+21,1,MUTED);
 }
-
-void drawHome() {
-  panel(10, 54, 220, 75);
-  tft.setTextColor(C_MUTED, C_PANEL);
-  tft.setTextSize(1);
-  tft.setCursor(22, 66);
-  tft.print("FM1 CONNECTION");
-  tft.setTextColor(C_AMBER, C_PANEL);
-  tft.setTextSize(2);
-  tft.setCursor(22, 86);
-  tft.print("LINK PENDING");
-  tft.setTextColor(C_MUTED, C_PANEL);
-  tft.setTextSize(1);
-  tft.setCursor(22, 111);
-  tft.print("USB-MIDI integration is next");
-
-  panel(10, 139, 105, 62);
-  tft.setTextColor(C_ACCENT, C_PANEL);
-  tft.setTextSize(2);
-  tft.setCursor(22, 151);
-  tft.print("00");
-  tft.setTextColor(C_MUTED, C_PANEL);
-  tft.setTextSize(1);
-  tft.setCursor(22, 179);
-  tft.print("ENGINES");
-
-  panel(125, 139, 105, 62);
-  tft.setTextColor(C_ACCENT, C_PANEL);
-  tft.setTextSize(2);
-  tft.setCursor(137, 151);
-  tft.print("MIDI");
-  tft.setTextColor(C_MUTED, C_PANEL);
-  tft.setCursor(137, 179);
-  tft.print("TOOLS");
-
-  panel(10, 211, 220, 54);
-  tft.setTextColor(C_GREEN, C_PANEL);
-  tft.setTextSize(1);
-  tft.setCursor(22, 222);
-  tft.print("DISPLAY + TOUCH");
-  tft.setTextColor(C_TEXT, C_PANEL);
-  tft.setCursor(22, 240);
-  tft.print("NEXUS interface is running");
+bool touchRead(int& x,int& y){
+ uint8_t r[13];
+ Wire.beginTransmission(TOUCH_ADDR);Wire.write(0x02);
+ if(Wire.endTransmission(false)!=0 || Wire.requestFrom(TOUCH_ADDR,(uint8_t)13)!=13)return false;
+ for(uint8_t &b:r)b=Wire.read();
+ uint8_t n=r[0]&0x0F;
+ if(!n)return false;
+ const uint8_t*p=r+1;
+ if((p[0]>>6)==1)return false;
+ x=((p[0]&0x0F)<<8)|p[1];
+ y=((p[2]&0x0F)<<8)|p[3];
+ x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
+ touchId=p[2]>>4;touchReads++;
+ return true;
 }
-
-void drawEngines() {
-  panel(10, 54, 220, 44);
-  tft.setTextColor(C_TEXT, C_PANEL);
-  tft.setTextSize(2);
-  tft.setCursor(20, 67);
-  tft.print("ENGINE LIBRARY");
-  const char* lines[] = {
-    "FM1 engine discovery",
-    "Install compatible modules",
-    "Switch active engine",
-    "Manage presets and backups"
-  };
-  for (int i = 0; i < 4; ++i) {
-    panel(10, 108 + i * 39, 220, 32);
-    tft.setTextColor(C_ACCENT, C_PANEL);
-    tft.setTextSize(1);
-    tft.setCursor(20, 120 + i * 39);
-    tft.print(lines[i]);
-  }
-  tft.setTextColor(C_AMBER, C_BG);
-  tft.setCursor(13, 270);
-  tft.print("Awaiting FM1 protocol connection");
+void checkSD(){
+ sdTried=true;sdReady=false;sdMessage="Mounting card...";
+ SD_MMC.end();
+ SD_MMC.setPins(SD_CLK,SD_CMD,SD_D0,SD_D1,SD_D2,SD_D3);
+ sdReady=SD_MMC.begin("/sdcard",false);
+ if(!sdReady){
+  SD_MMC.setPins(SD_CLK,SD_CMD,SD_D0);
+  sdReady=SD_MMC.begin("/sdcard",true);
+ }
+ if(sdReady){
+  sdTotal=SD_MMC.totalBytes();sdUsed=SD_MMC.usedBytes();
+  sdMessage=String(SD_MMC.cardType()==CARD_NONE?"No card":"Card mounted");
+ }else sdMessage="Mount failed / no card";
+ Serial.printf("[NEXUS] SD: %s\n",sdMessage.c_str());
 }
-
-void drawMidi() {
-  panel(10, 54, 220, 48);
-  tft.setTextColor(C_TEXT, C_PANEL);
-  tft.setTextSize(2);
-  tft.setCursor(20, 69);
-  tft.print("MIDI MONITOR");
-  panel(10, 112, 220, 135);
-  tft.setTextColor(C_MUTED, C_PANEL);
-  tft.setTextSize(1);
-  tft.setCursor(20, 127);
-  tft.print("INPUT  |  CHANNEL  |  DATA");
-  tft.drawFastHLine(20, 144, 200, C_MUTED);
-  tft.setTextColor(C_AMBER, C_PANEL);
-  tft.setCursor(20, 164);
-  tft.print("No MIDI stream connected");
-  tft.setTextColor(C_MUTED, C_PANEL);
-  tft.setCursor(20, 190);
-  tft.print("Live USB host parser will");
-  tft.setCursor(20, 205);
-  tft.print("be enabled in the next stage.");
+void drawHome(){
+ panel(10,54,220,78);
+ label("PROTOTYPE STATUS",20,65,1,MUTED);
+ label("DISPLAY + TOUCH",20,84,2,GREEN);
+ label("Hardware diagnostic build",20,112,1,WHITE);
+ panel(10,142,105,58);label("TOUCH",20,153,1,MUTED);label("ACTIVE",20,174,2,GREEN);
+ panel(125,142,105,58);label("SD CARD",135,153,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"NOT TESTED",135,174,sdTried?1:1,sdReady?GREEN:AMBER);
+ panel(10,211,220,54);label("NEXT: FM1 USB / MIDI LINK",20,222,1,ACCENT);label("Not enabled in this hardware build",20,240,1,MUTED);
 }
-
-void drawXY() {
-  panel(10, 54, 220, 48);
-  tft.setTextColor(C_TEXT, C_PANEL);
-  tft.setTextSize(2);
-  tft.setCursor(20, 69);
-  tft.print("XY CONTROLLER");
-  const int x = 20, y = 116, w = 200, h = 145;
-  tft.fillRoundRect(x, y, w, h, 8, 0x0000);
-  for (int i = 1; i < 4; ++i) {
-    tft.drawFastVLine(x + i * w / 4, y + 8, h - 16, 0x39E7);
-    tft.drawFastHLine(x + 8, y + i * h / 4, w - 16, 0x39E7);
-  }
-  tft.drawRoundRect(x, y, w, h, 8, C_ACCENT);
-  tft.fillCircle(xyX, xyY, 8, C_ACCENT);
-  tft.drawCircle(xyX, xyY, 11, C_TEXT);
-  tft.setTextColor(C_MUTED, C_BG);
-  tft.setTextSize(1);
-  tft.setCursor(15, 266);
-  tft.print("Touch pad to move control point (local test)");
+void drawTests(){
+ panel(10,54,220,42);label("HARDWARE CHECKS",20,68,2,WHITE);
+ rowStatus(105,"LCD / BACKLIGHT",true,"Screen is drawing this page");
+ rowStatus(147,"FT6336 TOUCH",touchBusSeen,"I2C 0x38 / reads "+String(touchReads));
+ rowStatus(189,"MICRO SD",sdTried&&sdReady,sdTried?sdMessage:"Tap SD page to test");
+ panel(10,233,220,32);label("Tap SD tab to mount / inspect card",18,244,1,ACCENT);
 }
-
-void drawSettings() {
-  panel(10, 54, 220, 48);
-  tft.setTextColor(C_TEXT, C_PANEL);
-  tft.setTextSize(2);
-  tft.setCursor(20, 69);
-  tft.print("SETTINGS");
-  const char* lines[] = {
-    "Board: DIYMORE ES3C28P",
-    "Display: 240 x 320",
-    "Touch: FT6336 capacitive",
-    "Profile: compact portrait",
-    "Build: NEXUS-1 trial 0.1"
-  };
-  for (int i = 0; i < 5; ++i) {
-    panel(10, 113 + i * 30, 220, 24);
-    tft.setTextColor(i == 0 ? C_GREEN : C_MUTED, C_PANEL);
-    tft.setTextSize(1);
-    tft.setCursor(18, 121 + i * 30);
-    tft.print(lines[i]);
-  }
+void drawSD(){
+ panel(10,54,220,48);label("MICRO SD DIAGNOSTIC",18,69,2,WHITE);
+ panel(10,112,220,54);label("CARD STATUS",20,123,1,MUTED);label(sdTried?sdMessage:"Not tested",20,143,2,sdReady?GREEN:AMBER);
+ panel(10,176,220,60);label("CAPACITY",20,187,1,MUTED);
+ if(sdReady){label(String((double)sdTotal/1048576.0,1)+" MB total",20,205,1,WHITE);label(String((double)sdUsed/1048576.0,1)+" MB used",125,205,1,WHITE);}
+ else label("No capacity data",20,211,1,MUTED);
+ panel(10,244,220,26, PANEL2);label("Tap here to retry mount",45,252,1,ACCENT,PANEL2);
 }
-
-void drawPage() {
-  tft.fillScreen(C_BG);
-  header();
-  switch (page) {
-    case Page::Home: drawHome(); break;
-    case Page::Engines: drawEngines(); break;
-    case Page::Midi: drawMidi(); break;
-    case Page::XY: drawXY(); break;
-    case Page::Settings: drawSettings(); break;
-  }
-  nav();
-  Serial.printf("[NEXUS-1] page=%s\n", pageName(page));
+void drawXY(){
+ panel(10,54,220,48);label("XY TOUCH TEST",20,69,2,WHITE);
+ int x=20,y=116,w=200,h=145;
+ tft.fillRoundRect(x,y,w,h,8,TFT_BLACK);
+ for(int i=1;i<4;i++){tft.drawFastVLine(x+i*w/4,y+8,h-16,0x39E7);tft.drawFastHLine(x+8,y+i*h/4,w-16,0x39E7);}
+ tft.drawRoundRect(x,y,w,h,8,ACCENT);tft.fillCircle(px,py,8,ACCENT);tft.drawCircle(px,py,11,WHITE);
+ label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
 }
-
-bool readTouch(int& x, int& y) {
-  Wire.beginTransmission(kTouchAddress);
-  Wire.write(0x02);
-  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(kTouchAddress, (uint8_t)13) != 13) {
-    return false;
-  }
-  uint8_t r[13];
-  for (uint8_t& b : r) b = Wire.read();
-  const uint8_t count = r[0] & 0x0F;
-  if (!count) return false;
-  const uint8_t* p = r + 1;
-  if ((p[0] >> 6) == 1) return false;
-  x = ((p[0] & 0x0F) << 8) | p[1];
-  y = ((p[2] & 0x0F) << 8) | p[3];
-  x = constrain(x, 0, kScreenW - 1);
-  y = constrain(y, 0, kScreenH - 1);
-  return true;
+void drawSettings(){
+ panel(10,54,220,42);label("BOARD PROFILE",20,68,2,WHITE);
+ const char* lines[]={"DIYMORE / LCDWIKI ES3C28P","ESP32-S3 / 16MB flash","ILI9341 240 x 320 SPI","FT6336G capacitive I2C","SD_MMC 4-bit / 1-bit fallback","USB-MIDI host: NOT ENABLED"};
+ for(int i=0;i<6;i++){panel(10,105+i*27,220,23);label(lines[i],17,112+i*27,1,i==5?AMBER:MUTED);}
 }
-
-void handleTap(int x, int y) {
-  if (y >= kNavY) {
-    const int slot = x / 48;
-    const Page pages[] = {Page::Home, Page::Engines, Page::Midi, Page::XY, Page::Settings};
-    if (slot >= 0 && slot < 5 && page != pages[slot]) {
-      page = pages[slot];
-      drawPage();
-    }
-    return;
-  }
-  if (page == Page::XY && y >= 116 && y <= 261 && x >= 20 && x <= 220) {
-    xyX = x;
-    xyY = y;
-    drawPage();
-  }
+void drawPage(){
+ tft.fillScreen(BG);header();
+ switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;}
+ nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
-}  // namespace
-
-void setup() {
-  Serial.begin(115200);
-  delay(250);
-  Serial.println("\nNEXUS-1 Trial Firmware v0.1");
-
-  pinMode(TOUCH_RST, OUTPUT);
-  digitalWrite(TOUCH_RST, LOW);
-  delay(10);
-  digitalWrite(TOUCH_RST, HIGH);
-  delay(300);
-  Wire.begin(TOUCH_SDA, TOUCH_SCL, 400000);
-
-  tft.init();
-  tft.setRotation(0);
-  tft.fillScreen(TFT_BLACK);
-  drawPage();
-  Serial.println("[NEXUS-1] Display and touch UI initialised");
+void onTap(int x,int y){
+ if(y>=NAV_Y){int i=x/48;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::XY,Page::Settings};if(i>=0&&i<5){page=p[i];if(page==Page::SD&&!sdTried)checkSD();drawPage();}return;}
+ if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
+ if(page==Page::XY&&y>=116&&y<=261&&x>=20&&x<=220){px=x;py=y;drawPage();}
 }
-
-void loop() {
-  int x = 0, y = 0;
-  const bool down = readTouch(x, y);
-  const uint32_t now = millis();
-  if (down && !touchWasDown && now - lastTouchAt > 180) {
-    lastTouchAt = now;
-    handleTap(x, y);
-  }
-  touchWasDown = down;
-  delay(12);
+}
+void setup(){
+ Serial.begin(115200);delay(300);Serial.println("\nNEXUS-1 ES3C28P Hardware Test v0.2");
+ pinMode(TOUCH_RST,OUTPUT);digitalWrite(TOUCH_RST,LOW);delay(10);digitalWrite(TOUCH_RST,HIGH);
+ pinMode(TOUCH_INT,INPUT);Wire.begin(TOUCH_SDA,TOUCH_SCL,400000);touchReadyAt=millis()+300;
+ tft.init();tft.setRotation(0);tft.fillScreen(TFT_BLACK);drawPage();
+ Wire.beginTransmission(TOUCH_ADDR);touchBusSeen=(Wire.endTransmission()==0);
+ Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
+ Serial.println("[NEXUS] SD test is user-triggered from SD tab; no files are written.");
+}
+void loop(){
+ int x=0,y=0;bool down=false;
+ if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
+ uint32_t now=millis();
+ if(down&&!wasDown&&now-lastTap>180){lastTap=now;onTap(x,y);}
+ if(down&&page==Page::XY&&x>=20&&x<=220&&y>=116&&y<=261){px=x;py=y;static uint32_t redrawAt=0;if(now-redrawAt>45){redrawAt=now;drawPage();}}
+ wasDown=down;delay(12);
 }
