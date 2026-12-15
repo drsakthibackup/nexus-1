@@ -132,15 +132,17 @@ void drawXYMarker(){
  tft.fillCircle(px,py,8,ACCENT);tft.drawCircle(px,py,11,WHITE);
 }
 void restoreXYMarker(int x,int y){
- // Clear the complete marker footprint, then redraw any grid lines it covered.
- const int left=max(20,x-12), right=min(220,x+12);
- const int top=max(116,y-12), bottom=min(261,y+12);
+ // Restore only the old marker footprint, clipped to the pad interior.
+ // This avoids painting square dark patches over the rounded border/background.
+ const int left=max(21,x-12), right=min(219,x+12);
+ const int top=max(117,y-12), bottom=min(260,y+12);
+ if(left>right||top>bottom)return;
  tft.fillRect(left,top,right-left+1,bottom-top+1,TFT_BLACK);
  const int gx[]={70,120,170}; const int gy[]={152,188,224};
  for(int v:gx) if(v>=left&&v<=right)
-  tft.drawFastVLine(v,max(124,top),min(253,bottom)-max(124,top)+1,0x39E7);
+  tft.drawFastVLine(v,top,bottom-top+1,0x39E7);
  for(int h:gy) if(h>=top&&h<=bottom)
-  tft.drawFastHLine(max(28,left),h,min(212,right)-max(28,left)+1,0x39E7);
+  tft.drawFastHLine(left,h,right-left+1,0x39E7);
  drawXYMarker();
 }
 void drawXY(){
@@ -172,7 +174,7 @@ void onTap(int x,int y){
   page=Page::SD;if(!sdTried)checkSD();drawPage();return;
  }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
- if(page==Page::XY&&y>=116&&y<=261&&x>=20&&x<=220){px=x;py=y;drawPage();}
+ // XY movement is handled continuously in loop(); avoid a full-page redraw on touch-down.
 }
 }
 void setup(){
@@ -191,10 +193,12 @@ void loop(){
  if(down&&!wasDown&&now-lastTap>180){lastTap=now;onTap(x,y);}
  if(down&&page==Page::XY&&x>=20&&x<=220&&y>=116&&y<=261){
   static uint32_t redrawAt=0;
-  static int oldX=-1,oldY=-1;
-  if(now-redrawAt>=16 && (x!=px || y!=py)){
+  if(now-redrawAt>=25 && (x!=px || y!=py)){
    redrawAt=now;
-   oldX=px;oldY=py;px=x;py=y;
+   const int oldX=px,oldY=py;
+   // Keep the complete marker inside the rounded touch surface.
+   px=constrain(x,32,208);
+   py=constrain(y,128,249);
    restoreXYMarker(oldX,oldY);
    tft.fillRect(14,263,130,16,BG);
    label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
