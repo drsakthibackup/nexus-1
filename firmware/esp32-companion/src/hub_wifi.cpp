@@ -76,58 +76,32 @@ void WifiService::begin() {
 }
 
 bool WifiService::connect(const String& ssid, const String& password, int32_t channel, const uint8_t* bssid) {
+  (void)channel;
+  (void)bssid;
   if (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63 ||
       state_ == WifiState::Connecting) {
     return false;
   }
 
-  // Use the same simple join call as FM1 Buddy. The previous build pinned
-  // the connection to scan-time BSSID/channel data; remove that variable so
-  // this test exercises the standard SSID/password association path.
+  // Finish any previous asynchronous scan before starting station association.
   WiFi.scanDelete();
   ssid_ = ssid;
   pendingPassword_ = password;
   disconnectReason_ = 0;
   lastDisconnectReason = 0;
 
+  // Keep the UI loop running while the ESP32 Wi-Fi driver associates.
+  // poll() owns success, timeout, and failure transitions.
   WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid.c_str(), password.c_str());
-  state_ = WifiState::Connecting;
+  WiFi.setAutoReconnect(false);
   connectStartedAt_ = millis();
-  Serial.printf("[NEXUS][WiFi] joining '%s' (password length=%u)\\n",
-                ssid.c_str(), static_cast<unsigned>(password.length()));
-
-  const uint32_t startedAt = millis();
-  while (millis() - startedAt < CONNECT_TIMEOUT_MS) {
-    const wl_status_t status = WiFi.status();
-    if (status == WL_CONNECTED) {
-      state_ = WifiState::Connected;
-      ssid_ = WiFi.SSID();
-      if (!saveCredentials(ssid_, pendingPassword_)) {
-        Serial.println("[NEXUS][WiFi] connected, but saving credentials failed");
-      } else {
-        Serial.println("[NEXUS][WiFi] connected; credentials saved");
-      }
-      pendingPassword_ = "";
-      Serial.printf("[NEXUS][WiFi] IP=%s RSSI=%d\\n",
-                    WiFi.localIP().toString().c_str(), WiFi.RSSI());
-      return true;
-    }
-    if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
-      break;
-    }
-    delay(50);
-  }
-
-  disconnectReason_ = lastDisconnectReason;
-  Serial.printf("[NEXUS][WiFi] join failed: status=%d reason=%u (%s)\\n",
-                static_cast<int>(WiFi.status()), disconnectReason_,
-                describeDisconnect(disconnectReason_).c_str());
-  WiFi.disconnect(true);
-  WiFi.mode(WIFI_OFF);
-  pendingPassword_ = "";
-  state_ = WifiState::Failed;
-  return false;
+  lastStateCheck_ = connectStartedAt_;
+  state_ = WifiState::Connecting;
+  const wl_status_t beginStatus = WiFi.begin(ssid.c_str(), password.c_str());
+  Serial.printf("[NEXUS][WiFi] async join requested for '%s' (begin=%d, password length=%u)\\n",
+                ssid.c_str(), static_cast<int>(beginStatus),
+                static_cast<unsigned>(password.length()));
+  return true;
 }
 
 void WifiService::disconnect(bool eraseCredentials) {
