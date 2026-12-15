@@ -57,20 +57,20 @@ jobs:
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-merged.bin
           cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
           NEXUS-1 ES3C28P hardware-test build
-          
+
           IMPORTANT: This is a prototype diagnostic build, not the full NEXUS-1 MIDI/engine manager.
-          
+
           EASIEST METHOD:
           - Open Espressif Flash Download Tool or a compatible ESP32-S3 flashing utility.
           - Select ESP32-S3, 16MB flash, and the merged file nexus1-es3c28p-merged.bin at address 0x0000.
           - Use DIO / 80MHz if the utility asks for flash settings.
           - Connect the board's programming USB-C port, select its serial port, and flash.
-          
+
           ALTERNATIVE INDIVIDUAL FILES:
           - bootloader.bin at 0x0000
           - partitions.bin at 0x8000
           - firmware.bin at 0x10000
-          
+
           First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
           After flashing, open serial monitor at 115200 baud.
           SD test is user-triggered and does not write files. USB-MIDI host is deliberately disabled.
@@ -98,7 +98,11 @@ jobs:
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
+          # Unique per attempt: reruns cannot leave multiple "github-pages" artifacts.
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy installer website
         if: github.event_name != 'pull_request'
         id: deployment
         uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
