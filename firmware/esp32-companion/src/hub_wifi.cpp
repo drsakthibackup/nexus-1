@@ -35,6 +35,7 @@ void WifiService::begin() {
   }
 
   ssid_ = savedSsid;
+  connectStartedAt_ = millis();
   WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
   state_ = WifiState::Connecting;
 }
@@ -60,6 +61,7 @@ bool WifiService::connect(const String& ssid, const String& password) {
   WiFi.begin(ssid.c_str(), password.c_str());
   state_ = WifiState::Connecting;
   lastStateCheck_ = millis();
+  connectStartedAt_ = lastStateCheck_;
   return true;
 }
 
@@ -89,6 +91,11 @@ void WifiService::poll() {
     state_ = WifiState::Connected;
     ssid_ = WiFi.SSID();
   } else if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+    state_ = WifiState::Failed;
+  } else if (state_ == WifiState::Connecting && now - connectStartedAt_ >= 20000) {
+    // Some ESP32 core/router combinations remain at WL_DISCONNECTED after
+    // an unsuccessful association. Bound the attempt so the UI cannot spin forever.
+    WiFi.disconnect(false, false);
     state_ = WifiState::Failed;
   } else if (state_ != WifiState::Disabled) {
     state_ = WifiState::Connecting;
