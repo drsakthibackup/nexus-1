@@ -169,7 +169,7 @@ String wifiStateText(){
  switch(wifiService.state()){
   case nexus::hub::WifiState::Connected:return "CONNECTED "+wifiService.ipAddress();
   case nexus::hub::WifiState::Connecting:return "CONNECTING...";
-  case nexus::hub::WifiState::Failed:return "CONNECTION FAILED";
+  case nexus::hub::WifiState::Failed:return wifiService.failureReason();
   default:return "NOT CONNECTED";
  }
 }
