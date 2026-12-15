@@ -192,7 +192,7 @@ void onTap(int x,int y){
    int row=(y-143)/27;int count=strlen(rows[row]);int start=row==0?10:(row==1?21:43);int keyW=row==0?21:22;
    int idx=(x-start)/(keyW+1);
    if(idx>=0&&idx<count&&x>=start+idx*(keyW+1)){
-    char c=rows[row][idx];if(wifiUpper)c=toupper(c);
+    char c=rows[row][idx];if(wifiUpper)c=static_cast<char>(toupper(static_cast<unsigned char>(c)));
     if(wifiField==WifiField::SSID){if(wifiSsid.length()<32)wifiSsid+=c;}
     else if(wifiPassword.length()<63)wifiPassword+=c;
     drawPage();return;
