@@ -1,0 +1,107 @@
+#include "hub_wifi.h"
+
+#include <WiFi.h>
+#include <Preferences.h>
+
+namespace nexus {
+namespace hub {
+namespace {
+constexpr char NVS_NAMESPACE[] = "nexus_wifi";
+constexpr char SSID_KEY[] = "ssid";
+constexpr char PASSWORD_KEY[] = "password";
+constexpr uint32_t STATE_POLL_MS = 250;
+}
+
+void WifiService::begin() {
+  if (started_) return;
+  started_ = true;
+
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, true)) {
+    state_ = WifiState::Disabled;
+    return;
+  }
+
+  const String savedSsid = prefs.getString(SSID_KEY, "");
+  const String savedPassword = prefs.getString(PASSWORD_KEY, "");
+  prefs.end();
+
+  if (savedSsid.isEmpty()) {
+    state_ = WifiState::Disabled;
+    return;
+  }
+
+  ssid_ = savedSsid;
+  WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
+  state_ = WifiState::Connecting;
+}
+
+bool WifiService::connect(const String& ssid, const String& password) {
+  if (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63) {
+    return false;
+  }
+
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+  const bool saved = prefs.putString(SSID_KEY, ssid) > 0 &&
+                     prefs.putString(PASSWORD_KEY, password) > 0;
+  prefs.end();
+  if (!saved) return false;
+
+  ssid_ = ssid;
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.disconnect(false, false);
+  WiFi.begin(ssid.c_str(), password.c_str());
+  state_ = WifiState::Connecting;
+  lastStateCheck_ = millis();
+  return true;
+}
+
+void WifiService::disconnect(bool eraseCredentials) {
+  WiFi.disconnect(true, false);
+  state_ = WifiState::Disabled;
+
+  if (eraseCredentials) {
+    Preferences prefs;
+    if (prefs.begin(NVS_NAMESPACE, false)) {
+      prefs.remove(SSID_KEY);
+      prefs.remove(PASSWORD_KEY);
+      prefs.end();
+    }
+    ssid_ = "";
+  }
+}
+
+void WifiService::poll() {
+  if (!started_) return;
+  const uint32_t now = millis();
+  if (now - lastStateCheck_ < STATE_POLL_MS) return;
+  lastStateCheck_ = now;
+
+  const wl_status_t status = WiFi.status();
+  if (status == WL_CONNECTED) {
+    state_ = WifiState::Connected;
+    ssid_ = WiFi.SSID();
+  } else if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+    state_ = WifiState::Failed;
+  } else if (state_ != WifiState::Disabled) {
+    state_ = WifiState::Connecting;
+  }
+}
+
+WifiState WifiService::state() const { return state_; }
+bool WifiService::connected() const { return WiFi.status() == WL_CONNECTED; }
+String WifiService::ssid() const { return ssid_; }
+String WifiService::ipAddress() const {
+  return connected() ? WiFi.localIP().toString() : String("");
+}
+int8_t WifiService::rssi() const {
+  return connected() ? static_cast<int8_t>(WiFi.RSSI()) : 0;
+}
+
+}  // namespace hub
+}  // namespace nexus
