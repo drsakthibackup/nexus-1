@@ -81,9 +81,9 @@ bool WifiService::connect(const String& ssid, const String& password, int32_t ch
     return false;
   }
 
-  // Match FM1 Buddy's proven join sequence: leave the completed scan,
-  // enter station mode, begin once, and poll the driver for up to 15 seconds.
-  // Do not power-cycle the radio immediately before the WPA handshake.
+  // Use the same simple join call as FM1 Buddy. The previous build pinned
+  // the connection to scan-time BSSID/channel data; remove that variable so
+  // this test exercises the standard SSID/password association path.
   WiFi.scanDelete();
   ssid_ = ssid;
   pendingPassword_ = password;
@@ -91,8 +91,7 @@ bool WifiService::connect(const String& ssid, const String& password, int32_t ch
   lastDisconnectReason = 0;
 
   WiFi.mode(WIFI_STA);
-  // Pin the join to the exact access point selected from the scan list.
-  WiFi.begin(ssid.c_str(), password.c_str(), channel, bssid, true);
+  WiFi.begin(ssid.c_str(), password.c_str());
   state_ = WifiState::Connecting;
   connectStartedAt_ = millis();
   Serial.printf("[NEXUS][WiFi] joining '%s' (password length=%u)\\n",
