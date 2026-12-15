@@ -143,6 +143,9 @@ void restoreXYMarker(int x,int y){
   tft.drawFastVLine(v,top,bottom-top+1,0x39E7);
  for(int h:gy) if(h>=top&&h<=bottom)
   tft.drawFastHLine(left,h,right-left+1,0x39E7);
+ // The cleared marker footprint can overlap the pad's lower/right outline.
+ // Repaint the complete rounded border so it never appears to disappear.
+ tft.drawRoundRect(20,116,200,145,8,ACCENT);
  drawXYMarker();
 }
 void drawXY(){
