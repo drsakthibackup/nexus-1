@@ -4,6 +4,7 @@
 #include <SD_MMC.h>
 #include <TFT_eSPI.h>
 #include "hub_wifi.h"
+#include <WiFi.h>
 
 #ifndef TOUCH_SDA
 #define TOUCH_SDA 16
@@ -32,6 +33,9 @@ enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
 bool wifiUpper=false;
+bool wifiShowNetworks=true;
+bool wifiScanRunning=false;
+int wifiScanCount=-1;
 uint32_t lastWifiPaint=0;
 Page page=Page::Home;
 bool wasDown=false;
@@ -177,8 +181,35 @@ void drawWifiKey(const String& key,int x,int y,int w){
 void drawSettings(){
  panel(10,50,220,29);
  label(wifiStateText(),16,60,1,wifiService.connected()?GREEN:AMBER);
- panel(10,83,220,25,wifiField==WifiField::SSID?ACCENT:PANEL2);
- label("SSID: "+wifiSsid,15,91,1,WHITE,wifiField==WifiField::SSID?BG:PANEL2);
+ if(wifiShowNetworks){
+  tft.fillRoundRect(10,83,220,25,4,ACCENT);
+  label(wifiScanRunning?"SCANNING NETWORKS...":"SCAN AVAILABLE NETWORKS",wifiScanRunning?38:28,91,1,TFT_BLACK,ACCENT);
+  if(wifiScanRunning){
+   panel(10,114,220,100);label("Searching nearby Wi-Fi...",20,150,1,MUTED);
+  }else if(wifiScanCount==0){
+   panel(10,114,220,100);label("No networks found.",20,140,1,AMBER);label("Try scanning again.",20,160,1,MUTED);
+  }else if(wifiScanCount>0){
+   const int visible=min(wifiScanCount,4);
+   for(int i=0;i<visible;i++){
+    const int y=113+i*27;
+    panel(10,y,220,24,PANEL2);
+    String name=WiFi.SSID(i);
+    if(name.length()>20)name=name.substring(0,20);
+    label(name,17,y+7,1,WHITE,PANEL2);
+    const int db=WiFi.RSSI(i);
+    label(String(db)+"dBm",174,y+7,1,db>-67?GREEN:AMBER,PANEL2);
+   }
+  }else{
+   panel(10,114,220,100);label("Tap SCAN to find networks.",18,150,1,MUTED);
+  }
+  tft.fillRoundRect(10,224,220,26,4,PANEL2);
+  label("ENTER SSID MANUALLY",49,232,1,WHITE,PANEL2);
+  panel(10,254,220,20,PANEL);
+  label("Select a network to enter password",16,259,1,MUTED);
+  return;
+ }
+ panel(10,83,220,25,PANEL2);
+ label("NETWORK: "+wifiSsid.substring(0,23),15,91,1,WHITE,PANEL2);
  panel(10,112,220,25,wifiField==WifiField::Password?ACCENT:PANEL2);
  String masked="";for(size_t i=0;i<wifiPassword.length();i++)masked+="*";
  label("PASS: "+masked,15,120,1,WHITE,wifiField==WifiField::Password?BG:PANEL2);
@@ -195,11 +226,11 @@ void drawSettings(){
  drawWifiKey("SPACE",44,224,67);
  drawWifiKey("DEL",114,224,32);
  drawWifiKey("CLR",149,224,32);
- drawWifiKey("NEXT",184,224,46);
+ drawWifiKey("BACK",184,224,46);
  tft.fillRoundRect(10,253,132,20,4,ACCENT);
- label("SAVE / CONNECT",19,258,1,TFT_BLACK,ACCENT);
+ label("CONNECT",50,258,1,TFT_BLACK,ACCENT);
  tft.fillRoundRect(148,253,82,20,4,PANEL2);
- label("CLEAR",170,258,1,WHITE,PANEL2);
+ label("SCAN",171,258,1,WHITE,PANEL2);
 }
 void drawPage(){
  tft.fillScreen(BG);header();
@@ -221,7 +252,21 @@ void onTap(int x,int y){
  }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
  if(page==Page::Settings){
-  if(y>=83&&y<109){wifiField=WifiField::SSID;drawPage();return;}
+  if(wifiShowNetworks){
+   if(y>=83&&y<110){
+    if(!wifiScanRunning){WiFi.scanDelete();wifiScanCount=-1;wifiScanRunning=true;WiFi.scanNetworks(true);}
+    drawPage();return;
+   }
+   if(y>=113&&y<222&&wifiScanCount>0){
+    int idx=(y-113)/27;
+    if(idx>=0&&idx<min(wifiScanCount,4)){
+     wifiSsid=WiFi.SSID(idx);wifiPassword="";wifiField=WifiField::Password;wifiShowNetworks=false;drawPage();return;
+    }
+   }
+   if(y>=224&&y<251){wifiShowNetworks=false;wifiField=WifiField::SSID;drawPage();return;}
+   return;
+  }
+  if(y>=83&&y<109){wifiShowNetworks=true;drawPage();return;}
   if(y>=112&&y<138){wifiField=WifiField::Password;drawPage();return;}
   if(y>=143&&y<224){
    const char* rows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
@@ -235,6 +280,7 @@ void onTap(int x,int y){
    }
   }
   if(y>=224&&y<249){
+   if(x>=183){wifiShowNetworks=true;drawPage();return;}
    if(x<42)wifiUpper=!wifiUpper;
    else if(x<113){if(wifiField==WifiField::SSID){if(wifiSsid.length()<32)wifiSsid+=" ";}else if(wifiPassword.length()<63)wifiPassword+=" ";}
    else if(x<148){if(wifiField==WifiField::SSID)wifiSsid.remove(wifiSsid.length()?wifiSsid.length()-1:0);else wifiPassword.remove(wifiPassword.length()?wifiPassword.length()-1:0);}
@@ -243,9 +289,8 @@ void onTap(int x,int y){
    drawPage();return;
   }
   if(y>=253&&y<276){
-   if(x<145){
-    if(wifiService.connect(wifiSsid,wifiPassword)){wifiField=WifiField::SSID;}
-   }else{wifiSsid="";wifiPassword="";}
+   if(x<145){wifiService.connect(wifiSsid,wifiPassword);}
+   else{wifiShowNetworks=true;wifiScanCount=-1;}
    drawPage();return;
   }
  }
@@ -264,6 +309,11 @@ void setup(){
 }
 void loop(){
  wifiService.poll();
+ if(wifiScanRunning){
+  const int result=WiFi.scanComplete();
+  if(result>=0){wifiScanCount=result;wifiScanRunning=false;if(page==Page::Settings)drawPage();}
+  else if(result==WIFI_SCAN_FAILED){wifiScanCount=0;wifiScanRunning=false;if(page==Page::Settings)drawPage();}
+ }
  int x=0,y=0;bool down=false;
  if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
  uint32_t now=millis();
