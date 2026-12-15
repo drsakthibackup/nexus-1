@@ -1,9 +1,19 @@
 name: NEXUS-1 ES3C28P hardware-test firmware
 
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
 on:
   push:
     paths:
       - "firmware/esp32-companion/**"
+      - "site/**"
       - ".github/workflows/nexus1-es3c28p.yml"
   pull_request:
     paths:
@@ -43,6 +53,8 @@ jobs:
           cp "$BUILD/firmware.bin" "$OUT/"
           cp "$BUILD/firmware.elf" "$OUT/"
           cp "$BUILD/firmware.factory.bin" "$OUT/nexus1-es3c28p-merged.bin"
+          mkdir -p site/firmware
+          cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-merged.bin
           cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
           NEXUS-1 ES3C28P hardware-test build
           
@@ -80,3 +92,13 @@ jobs:
           name: nexus1-es3c28p-hardware-test
           path: nexus1-es3c28p-hardware-test.zip
           if-no-files-found: error
+
+      - name: Upload GitHub Pages site
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+      - name: Deploy installer website
+        if: github.event_name != 'pull_request'
+        id: deployment
+        uses: actions/deploy-pages@v4
