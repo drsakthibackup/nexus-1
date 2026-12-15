@@ -26,6 +26,7 @@ class WifiService {
   bool connected() const;
   String ssid() const;
   String ipAddress() const;
+  String failureReason() const;
   int8_t rssi() const;
 
  private:
@@ -34,6 +35,7 @@ class WifiService {
   uint32_t lastStateCheck_ = 0;
   uint32_t connectStartedAt_ = 0;
   bool started_ = false;
+  uint16_t disconnectReason_ = 0;
 };
 
 }  // namespace hub
