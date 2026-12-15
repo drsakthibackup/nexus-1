@@ -216,7 +216,7 @@ void drawSettings(){
  label("PASS: "+masked,15,120,1,WHITE,wifiField==WifiField::Password?BG:PANEL2);
  const char* letterRows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
  const char* numberRows[]={"1234567890","!@#$%^&*()","-_=+[]{};:"};
- const char* symbolRows[]={"!@#$%^&*()","-_=+[]{};:","'\\"\\\\|/?<>"};
+ const char* symbolRows[]={"!@#$%^&*()","-_=+[]{};:",".,/?<>~"};
  const char** rows=wifiKeyboardMode==0?letterRows:(wifiKeyboardMode==1?numberRows:symbolRows);
  for(int row=0;row<3;row++){
   String keys=rows[row];int count=keys.length();int keyW=20;
@@ -279,7 +279,7 @@ void onTap(int x,int y){
   if(y>=143&&y<224){
    const char* letterRows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
    const char* numberRows[]={"1234567890","!@#$%^&*()","-_=+[]{};:"};
-   const char* symbolRows[]={"!@#$%^&*()","-_=+[]{};:","'\\\\|/?<>"};
+   const char* symbolRows[]={"!@#$%^&*()","-_=+[]{};:",".,/?<>~"};
    const char** rows=wifiKeyboardMode==0?letterRows:(wifiKeyboardMode==1?numberRows:symbolRows);
    int row=(y-143)/27;int count=strlen(rows[row]);int keyW=20;int start=10;
    if(wifiKeyboardMode==0&&row==1)start=21;
