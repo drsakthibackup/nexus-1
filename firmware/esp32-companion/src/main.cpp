@@ -132,12 +132,16 @@ void drawXYMarker(){
  tft.fillCircle(px,py,8,ACCENT);tft.drawCircle(px,py,11,WHITE);
 }
 void restoreXYMarker(int x,int y){
- tft.fillCircle(x,y,12,TFT_BLACK);
- // Restore only the grid segments hidden by the previous marker.
+ // Clear the complete marker footprint, then redraw any grid lines it covered.
+ const int left=max(20,x-12), right=min(220,x+12);
+ const int top=max(116,y-12), bottom=min(261,y+12);
+ tft.fillRect(left,top,right-left+1,bottom-top+1,TFT_BLACK);
  const int gx[]={70,120,170}; const int gy[]={152,188,224};
- for(int v:gx) if(abs(v-x)<=12)tft.drawFastVLine(v,max(124,y-12),min(249,y+12)-max(124,y-12)+1,0x39E7);
- for(int h:gy) if(abs(h-y)<=12)tft.drawFastHLine(max(28,x-12),h,min(212,x+12)-max(28,x-12)+1,0x39E7);
- drawXYMarker(); 
+ for(int v:gx) if(v>=left&&v<=right)
+  tft.drawFastVLine(v,max(124,top),min(253,bottom)-max(124,top)+1,0x39E7);
+ for(int h:gy) if(h>=top&&h<=bottom)
+  tft.drawFastHLine(max(28,left),h,min(212,right)-max(28,left)+1,0x39E7);
+ drawXYMarker();
 }
 void drawXY(){
  panel(10,54,220,48);label("XY TOUCH TEST",20,69,2,WHITE);
