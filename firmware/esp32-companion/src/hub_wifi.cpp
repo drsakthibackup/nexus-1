@@ -9,7 +9,8 @@ namespace {
 constexpr char NVS_NAMESPACE[] = "nexus_wifi";
 constexpr char SSID_KEY[] = "ssid";
 constexpr char PASSWORD_KEY[] = "password";
-constexpr uint32_t STATE_POLL_MS = 250;
+constexpr uint32_t STATE_POLL_MS = 100;
+constexpr uint32_t CONNECT_TIMEOUT_MS = 15000;
 volatile uint16_t lastDisconnectReason = 0;
 
 void onWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
@@ -30,69 +31,83 @@ String describeDisconnect(uint16_t reason) {
     default: return reason ? "WIFI ERROR " + String(reason) : "NO WIFI EVENT";
   }
 }
+
+bool saveCredentials(const String& ssid, const String& password) {
+  Preferences prefs;
+  if (!prefs.begin(NVS_NAMESPACE, false)) return false;
+  const size_t ssidBytes = prefs.putString(SSID_KEY, ssid);
+  prefs.putString(PASSWORD_KEY, password);
+  prefs.end();
+  return ssidBytes > 0;
 }
+}  // namespace
 
 void WifiService::begin() {
   if (started_) return;
   started_ = true;
-
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
   WiFi.onEvent(onWiFiEvent);
+  WiFi.setAutoReconnect(false);
 
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, true)) {
     state_ = WifiState::Disabled;
     return;
   }
-
   const String savedSsid = prefs.getString(SSID_KEY, "");
   const String savedPassword = prefs.getString(PASSWORD_KEY, "");
   prefs.end();
 
   if (savedSsid.isEmpty()) {
     state_ = WifiState::Disabled;
+    WiFi.mode(WIFI_OFF);
     return;
   }
 
   ssid_ = savedSsid;
-  connectStartedAt_ = millis();
-  WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
-  state_ = WifiState::Connecting;
-}
-
-bool WifiService::connect(const String& ssid, const String& password) {
-  if (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63) {
-    return false;
-  }
-
-  Preferences prefs;
-  if (!prefs.begin(NVS_NAMESPACE, false)) return false;
-  const bool saved = prefs.putString(SSID_KEY, ssid) > 0;
-  // An empty password is valid for an open Wi-Fi network; Preferences returns
-  // zero bytes written for an empty string, so do not treat that as failure.
-  prefs.putString(PASSWORD_KEY, password);
-  prefs.end();
-  if (!saved) return false;
-
-  ssid_ = ssid;
-  disconnectReason_ = 0;
+  pendingPassword_ = savedPassword;
   lastDisconnectReason = 0;
+  disconnectReason_ = 0;
   WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  // Do not issue a disconnect immediately before connecting: ESP32 reports
-  // that deliberate teardown as reason 8 (ASSOC_LEAVE), which can mask the
-  // actual result of the new association attempt.
-  WiFi.begin(ssid.c_str(), password.c_str());
+  WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
   state_ = WifiState::Connecting;
   lastStateCheck_ = millis();
   connectStartedAt_ = lastStateCheck_;
+  Serial.printf("[NEXUS][WiFi] startup join requested for '%s'\n", savedSsid.c_str());
+}
+
+bool WifiService::connect(const String& ssid, const String& password) {
+  if (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63 ||
+      state_ == WifiState::Connecting) {
+    return false;
+  }
+
+  // A completed async scan can retain the radio and scan result buffer.
+  // Release it before starting a single, controlled association attempt.
+  WiFi.scanDelete();
+  WiFi.setAutoReconnect(false);
+  WiFi.mode(WIFI_OFF);
+  delay(50);
+
+  ssid_ = ssid;
+  pendingPassword_ = password;
+  disconnectReason_ = 0;
+  lastDisconnectReason = 0;
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid.c_str(), password.c_str());
+
+  state_ = WifiState::Connecting;
+  lastStateCheck_ = millis();
+  connectStartedAt_ = lastStateCheck_;
+  Serial.printf("[NEXUS][WiFi] join requested for '%s'\n", ssid.c_str());
   return true;
 }
 
 void WifiService::disconnect(bool eraseCredentials) {
+  WiFi.setAutoReconnect(false);
   WiFi.disconnect(true, false);
+  WiFi.mode(WIFI_OFF);
   state_ = WifiState::Disabled;
+  pendingPassword_ = "";
 
   if (eraseCredentials) {
     Preferences prefs;
@@ -113,21 +128,35 @@ void WifiService::poll() {
 
   const wl_status_t status = WiFi.status();
   if (status == WL_CONNECTED) {
-    state_ = WifiState::Connected;
-    ssid_ = WiFi.SSID();
-  } else if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+    if (state_ != WifiState::Connected) {
+      state_ = WifiState::Connected;
+      ssid_ = WiFi.SSID();
+      if (!saveCredentials(ssid_, pendingPassword_)) {
+        Serial.println("[NEXUS][WiFi] connected, but saving credentials failed");
+      } else {
+        Serial.println("[NEXUS][WiFi] connected; credentials saved");
+      }
+      pendingPassword_ = "";
+      Serial.printf("[NEXUS][WiFi] IP=%s RSSI=%d\n",
+                    WiFi.localIP().toString().c_str(), WiFi.RSSI());
+    }
+    return;
+  }
+
+  if (state_ != WifiState::Connecting) return;
+
+  if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL ||
+      now - connectStartedAt_ >= CONNECT_TIMEOUT_MS) {
+    // Snapshot the radio's reason before cleanup can emit a local disconnect event.
     disconnectReason_ = lastDisconnectReason;
+    Serial.printf("[NEXUS][WiFi] join failed: status=%d reason=%u (%s)\n",
+                  static_cast<int>(status), disconnectReason_,
+                  describeDisconnect(disconnectReason_).c_str());
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect(true, false);
+    WiFi.mode(WIFI_OFF);
+    pendingPassword_ = "";
     state_ = WifiState::Failed;
-  } else if (state_ == WifiState::Connecting && now - connectStartedAt_ >= 20000) {
-    // Some ESP32 core/router combinations remain at WL_DISCONNECTED after
-    // an unsuccessful association. Bound the attempt so the UI cannot spin forever.
-    // Preserve the reason captured from the connection attempt. Calling
-    // WiFi.disconnect() here can generate reason 8 and overwrite the useful
-    // diagnostic with our own timeout cleanup.
-    disconnectReason_ = lastDisconnectReason;
-    state_ = WifiState::Failed;
-  } else if (state_ != WifiState::Disabled) {
-    state_ = WifiState::Connecting;
   }
 }
 
