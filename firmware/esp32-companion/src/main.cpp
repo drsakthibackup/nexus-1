@@ -32,6 +32,9 @@ enum class Page:uint8_t { Home, Tests, SD, XY, Settings };
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
+uint8_t wifiSelectedBssid[6] = {};
+int32_t wifiSelectedChannel = 0;
+bool wifiHasSelectedBssid = false;
 bool wifiUpper=false;
 uint8_t wifiKeyboardMode=0; // 0=letters, 1=numbers, 2=symbols
 bool wifiShowNetworks=true;
@@ -268,7 +271,7 @@ void onTap(int x,int y){
    if(y>=113&&y<222&&wifiScanCount>0){
     int idx=(y-113)/27;
     if(idx>=0&&idx<min(wifiScanCount,4)){
-     wifiSsid=WiFi.SSID(idx);wifiPassword="";wifiField=WifiField::Password;wifiShowNetworks=false;drawPage();return;
+     wifiSsid=WiFi.SSID(idx);wifiPassword="";wifiSelectedChannel=WiFi.channel(idx);wifiHasSelectedBssid=false;const uint8_t* scannedBssid=WiFi.BSSID(idx);if(scannedBssid){memcpy(wifiSelectedBssid,scannedBssid,6);wifiHasSelectedBssid=true;}wifiField=WifiField::Password;wifiShowNetworks=false;drawPage();return;
     }
    }
    if(y>=224&&y<251){wifiShowNetworks=false;wifiField=WifiField::SSID;drawPage();return;}
@@ -302,7 +305,7 @@ void onTap(int x,int y){
    drawPage();return;
   }
   if(y>=253&&y<276){
-   if(x<145){wifiService.connect(wifiSsid,wifiPassword);}
+   if(x<145){wifiService.connect(wifiSsid,wifiPassword,wifiSelectedChannel,wifiHasSelectedBssid?wifiSelectedBssid:nullptr);}
    else{wifiShowNetworks=true;wifiScanCount=-1;}
    drawPage();return;
   }
