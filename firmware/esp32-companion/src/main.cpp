@@ -122,12 +122,26 @@ void drawSD(){
  else label("No capacity data",20,211,1,MUTED);
  panel(10,244,220,26, PANEL2);label("Tap here to retry mount",45,252,1,ACCENT,PANEL2);
 }
-void drawXY(){
- panel(10,54,220,48);label("XY TOUCH TEST",20,69,2,WHITE);
+void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
  tft.fillRoundRect(x,y,w,h,8,TFT_BLACK);
  for(int i=1;i<4;i++){tft.drawFastVLine(x+i*w/4,y+8,h-16,0x39E7);tft.drawFastHLine(x+8,y+i*h/4,w-16,0x39E7);}
- tft.drawRoundRect(x,y,w,h,8,ACCENT);tft.fillCircle(px,py,8,ACCENT);tft.drawCircle(px,py,11,WHITE);
+ tft.drawRoundRect(x,y,w,h,8,ACCENT);
+}
+void drawXYMarker(){
+ tft.fillCircle(px,py,8,ACCENT);tft.drawCircle(px,py,11,WHITE);
+}
+void restoreXYMarker(int x,int y){
+ tft.fillCircle(x,y,12,TFT_BLACK);
+ // Restore only the grid segments hidden by the previous marker.
+ const int gx[]={70,120,170}; const int gy[]={152,188,224};
+ for(int v:gx) if(abs(v-x)<=12)tft.drawFastVLine(v,max(124,y-12),min(249,y+12)-max(124,y-12)+1,0x39E7);
+ for(int h:gy) if(abs(h-y)<=12)tft.drawFastHLine(max(28,x-12),h,min(212,x+12)-max(28,x-12)+1,0x39E7);
+ drawXYMarker(); 
+}
+void drawXY(){
+ panel(10,54,220,48);label("XY TOUCH TEST",20,69,2,WHITE);
+ drawXYGrid();drawXYMarker();
  label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
 }
 void drawSettings(){
@@ -171,6 +185,16 @@ void loop(){
  if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
  uint32_t now=millis();
  if(down&&!wasDown&&now-lastTap>180){lastTap=now;onTap(x,y);}
- if(down&&page==Page::XY&&x>=20&&x<=220&&y>=116&&y<=261){px=x;py=y;static uint32_t redrawAt=0;if(now-redrawAt>45){redrawAt=now;drawPage();}}
- wasDown=down;delay(12);
+ if(down&&page==Page::XY&&x>=20&&x<=220&&y>=116&&y<=261){
+  static uint32_t redrawAt=0;
+  static int oldX=-1,oldY=-1;
+  if(now-redrawAt>=16 && (x!=px || y!=py)){
+   redrawAt=now;
+   oldX=px;oldY=py;px=x;py=y;
+   restoreXYMarker(oldX,oldY);
+   tft.fillRect(14,263,130,16,BG);
+   label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
+  }
+ }
+ wasDown=down;delay(4);
 }
