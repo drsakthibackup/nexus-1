@@ -12,10 +12,19 @@ constexpr char PASSWORD_KEY[] = "password";
 constexpr uint32_t STATE_POLL_MS = 100;
 constexpr uint32_t CONNECT_TIMEOUT_MS = 15000;
 volatile uint16_t lastDisconnectReason = 0;
+volatile uint16_t lastWifiEvent = 0;
+volatile int lastWifiStatus = static_cast<int>(WL_IDLE_STATUS);
 
 void onWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
+  lastWifiEvent = static_cast<uint16_t>(event);
   if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
     lastDisconnectReason = info.wifi_sta_disconnected.reason;
+    Serial.printf("[NEXUS][WiFi][EVENT] id=%u DISCONNECTED reason=%u\\n",
+                  static_cast<unsigned>(event),
+                  static_cast<unsigned>(lastDisconnectReason));
+  } else {
+    Serial.printf("[NEXUS][WiFi][EVENT] id=%u\\n",
+                  static_cast<unsigned>(event));
   }
 }
 
@@ -129,6 +138,14 @@ void WifiService::poll() {
   lastStateCheck_ = now;
 
   const wl_status_t status = WiFi.status();
+  if (static_cast<int>(status) != lastWifiStatus) {
+    lastWifiStatus = static_cast<int>(status);
+    Serial.printf("[NEXUS][WiFi][STATUS] status=%d elapsed=%lu ms event=%u reason=%u\\n",
+                  static_cast<int>(status),
+                  static_cast<unsigned long>(now - connectStartedAt_),
+                  static_cast<unsigned>(lastWifiEvent),
+                  static_cast<unsigned>(lastDisconnectReason));
+  }
   if (status == WL_CONNECTED) {
     if (state_ != WifiState::Connected) {
       state_ = WifiState::Connected;
@@ -169,7 +186,11 @@ String WifiService::ipAddress() const {
   return connected() ? WiFi.localIP().toString() : String("");
 }
 String WifiService::failureReason() const {
-  return state_ == WifiState::Failed ? describeDisconnect(disconnectReason_) : String("");
+  if (state_ != WifiState::Failed) return "";
+  return describeDisconnect(disconnectReason_) +
+         " (reason=" + String(disconnectReason_) +
+         ", event=" + String(lastWifiEvent) +
+         ", status=" + String(WiFi.status()) + ")";
 }
 int8_t WifiService::rssi() const {
   return connected() ? static_cast<int8_t>(WiFi.RSSI()) : 0;
