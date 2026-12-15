@@ -3,6 +3,7 @@
 #include <SPI.h>
 #include <SD_MMC.h>
 #include <TFT_eSPI.h>
+#include "hub_wifi.h"
 
 #ifndef TOUCH_SDA
 #define TOUCH_SDA 16
@@ -25,6 +26,7 @@ constexpr int SW = 240, SH = 320, HEADER_H = 42, NAV_Y = 278;
 constexpr uint16_t BG=0x0841, PANEL=0x10A2, PANEL2=0x18E3, ACCENT=0x07FF;
 constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
+nexus::hub::WifiService wifiService;
 enum class Page:uint8_t { Home, Tests, SD, XY, Settings };
 Page page=Page::Home;
 bool wasDown=false;
@@ -182,6 +184,7 @@ void onTap(int x,int y){
 }
 void setup(){
  Serial.begin(115200);delay(300);Serial.println("\nNEXUS-1 ES3C28P Hardware Test v0.2");
+ wifiService.begin();
  pinMode(TOUCH_RST,OUTPUT);digitalWrite(TOUCH_RST,LOW);delay(10);digitalWrite(TOUCH_RST,HIGH);
  pinMode(TOUCH_INT,INPUT);Wire.begin(TOUCH_SDA,TOUCH_SCL,400000);touchReadyAt=millis()+300;
  tft.init();tft.setRotation(0);tft.fillScreen(TFT_BLACK);drawPage();
@@ -190,6 +193,7 @@ void setup(){
  Serial.println("[NEXUS] SD test is user-triggered from SD tab; no files are written.");
 }
 void loop(){
+ wifiService.poll();
  int x=0,y=0;bool down=false;
  if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
  uint32_t now=millis();
