@@ -62,7 +62,7 @@ bool readEntry(const String& key, JsonObjectConst object, FirmwareEntry& entry) 
   return !entry.name.isEmpty() &&
          entry.packageUrl.startsWith("https://") &&
          !entry.fileName.isEmpty() &&
-         !entry.fileName.contains("..") &&
+         entry.fileName.indexOf("..") < 0 &&
          !entry.product.isEmpty() &&
          entry.size > 0 &&
          isHexSha256(entry.sha256);
