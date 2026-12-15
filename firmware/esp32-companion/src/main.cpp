@@ -33,6 +33,7 @@ enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
 bool wifiUpper=false;
+uint8_t wifiKeyboardMode=0; // 0=letters, 1=numbers, 2=symbols
 bool wifiShowNetworks=true;
 bool wifiScanRunning=false;
 int wifiScanCount=-1;
@@ -213,20 +214,27 @@ void drawSettings(){
  panel(10,112,220,25,wifiField==WifiField::Password?ACCENT:PANEL2);
  String masked="";for(size_t i=0;i<wifiPassword.length();i++)masked+="*";
  label("PASS: "+masked,15,120,1,WHITE,wifiField==WifiField::Password?BG:PANEL2);
- const char* rows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
+ const char* letterRows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
+ const char* numberRows[]={"1234567890","!@#$%^&*()","-_=+[]{};:"};
+ const char* symbolRows[]={"!@#$%^&*()","-_=+[]{};:","'\\"\\\\|/?<>"};
+ const char** rows=wifiKeyboardMode==0?letterRows:(wifiKeyboardMode==1?numberRows:symbolRows);
  for(int row=0;row<3;row++){
-  String keys=rows[row];int count=keys.length();int keyW=row==0?21:22;
-  int start=row==0?10:(row==1?21:43);
+  String keys=rows[row];int count=keys.length();int keyW=20;
+  int start=10;
+  if(wifiKeyboardMode==0&&row==1)start=21;
+  if(wifiKeyboardMode==0&&row==2)start=43;
   for(int i=0;i<count;i++){
-   String k=String(keys[i]);if(wifiUpper)k.toUpperCase();
+   String k=String(keys[i]);if(wifiKeyboardMode==0&&wifiUpper)k.toUpperCase();
    drawWifiKey(k,start+i*(keyW+1),143+row*27,keyW);
   }
  }
- drawWifiKey(wifiUpper?"ABC":"abc",10,224,31);
- drawWifiKey("SPACE",44,224,67);
- drawWifiKey("DEL",114,224,32);
- drawWifiKey("CLR",149,224,32);
- drawWifiKey("BACK",184,224,46);
+ const char* modeLabel=wifiKeyboardMode==0?"ABC":(wifiKeyboardMode==1?"123":"SYM");
+ drawWifiKey(modeLabel,10,224,36);
+ drawWifiKey("SHIFT",49,224,40);
+ drawWifiKey("SPACE",92,224,45);
+ drawWifiKey("DEL",140,224,27);
+ drawWifiKey("CLR",170,224,27);
+ drawWifiKey("BACK",199,224,31);
  tft.fillRoundRect(10,253,132,20,4,ACCENT);
  label("CONNECT",50,258,1,TFT_BLACK,ACCENT);
  tft.fillRoundRect(148,253,82,20,4,PANEL2);
@@ -269,23 +277,28 @@ void onTap(int x,int y){
   if(y>=83&&y<109){wifiShowNetworks=true;drawPage();return;}
   if(y>=112&&y<138){wifiField=WifiField::Password;drawPage();return;}
   if(y>=143&&y<224){
-   const char* rows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
-   int row=(y-143)/27;int count=strlen(rows[row]);int start=row==0?10:(row==1?21:43);int keyW=row==0?21:22;
+   const char* letterRows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
+   const char* numberRows[]={"1234567890","!@#$%^&*()","-_=+[]{};:"};
+   const char* symbolRows[]={"!@#$%^&*()","-_=+[]{};:","'\\\\|/?<>"};
+   const char** rows=wifiKeyboardMode==0?letterRows:(wifiKeyboardMode==1?numberRows:symbolRows);
+   int row=(y-143)/27;int count=strlen(rows[row]);int keyW=20;int start=10;
+   if(wifiKeyboardMode==0&&row==1)start=21;
+   if(wifiKeyboardMode==0&&row==2)start=43;
    int idx=(x-start)/(keyW+1);
    if(idx>=0&&idx<count&&x>=start+idx*(keyW+1)){
-    char c=rows[row][idx];if(wifiUpper)c=static_cast<char>(toupper(static_cast<unsigned char>(c)));
+    char c=rows[row][idx];if(wifiKeyboardMode==0&&wifiUpper)c=static_cast<char>(toupper(static_cast<unsigned char>(c)));
     if(wifiField==WifiField::SSID){if(wifiSsid.length()<32)wifiSsid+=c;}
     else if(wifiPassword.length()<63)wifiPassword+=c;
     drawPage();return;
    }
   }
   if(y>=224&&y<249){
-   if(x>=183){wifiShowNetworks=true;drawPage();return;}
-   if(x<42)wifiUpper=!wifiUpper;
-   else if(x<113){if(wifiField==WifiField::SSID){if(wifiSsid.length()<32)wifiSsid+=" ";}else if(wifiPassword.length()<63)wifiPassword+=" ";}
-   else if(x<148){if(wifiField==WifiField::SSID)wifiSsid.remove(wifiSsid.length()?wifiSsid.length()-1:0);else wifiPassword.remove(wifiPassword.length()?wifiPassword.length()-1:0);}
-   else if(x<183){if(wifiField==WifiField::SSID)wifiSsid="";else wifiPassword="";}
-   else wifiField=wifiField==WifiField::SSID?WifiField::Password:WifiField::SSID;
+   if(x<47)wifiKeyboardMode=(wifiKeyboardMode+1)%3;
+   else if(x<90&&wifiKeyboardMode==0)wifiUpper=!wifiUpper;
+   else if(x<138){if(wifiField==WifiField::SSID){if(wifiSsid.length()<32)wifiSsid+=" ";}else if(wifiPassword.length()<63)wifiPassword+=" ";}
+   else if(x<168){if(wifiField==WifiField::SSID)wifiSsid.remove(wifiSsid.length()?wifiSsid.length()-1:0);else wifiPassword.remove(wifiPassword.length()?wifiPassword.length()-1:0);}
+   else if(x<198){if(wifiField==WifiField::SSID)wifiSsid="";else wifiPassword="";}
+   else{wifiShowNetworks=true;drawPage();return;}
    drawPage();return;
   }
   if(y>=253&&y<276){
