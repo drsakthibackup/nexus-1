@@ -321,7 +321,13 @@ void setup(){
  Serial.println("[NEXUS] SD test is user-triggered from SD tab; no files are written.");
 }
 void loop(){
+ static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
  wifiService.poll();
+ const nexus::hub::WifiState currentWifiUiState = wifiService.state();
+ if(page==Page::Settings && currentWifiUiState!=lastWifiUiState){
+  lastWifiUiState=currentWifiUiState;
+  drawPage();
+ }
  if(wifiScanRunning){
   const int result=WiFi.scanComplete();
   if(result>=0){wifiScanCount=result;wifiScanRunning=false;if(page==Page::Settings)drawPage();}
