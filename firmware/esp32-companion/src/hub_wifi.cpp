@@ -10,6 +10,25 @@ constexpr char NVS_NAMESPACE[] = "nexus_wifi";
 constexpr char SSID_KEY[] = "ssid";
 constexpr char PASSWORD_KEY[] = "password";
 constexpr uint32_t STATE_POLL_MS = 250;
+volatile uint16_t lastDisconnectReason = 0;
+
+void onWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    lastDisconnectReason = info.wifi_sta_disconnected.reason;
+  }
+}
+
+String describeDisconnect(uint16_t reason) {
+  switch (reason) {
+    case 2: return "AUTH EXPIRED";
+    case 15: return "HANDSHAKE TIMEOUT";
+    case 201: return "AP NOT FOUND";
+    case 202: return "WRONG PASSWORD / AUTH";
+    case 203: return "ASSOCIATION FAILED";
+    case 204: return "HANDSHAKE FAILED";
+    default: return reason ? "WIFI ERROR " + String(reason) : "NO WIFI EVENT";
+  }
+}
 }
 
 void WifiService::begin() {
@@ -18,6 +37,7 @@ void WifiService::begin() {
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
+  WiFi.onEvent(onWiFiEvent);
 
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, true)) {
@@ -55,6 +75,8 @@ bool WifiService::connect(const String& ssid, const String& password) {
   if (!saved) return false;
 
   ssid_ = ssid;
+  disconnectReason_ = 0;
+  lastDisconnectReason = 0;
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.disconnect(false, false);
@@ -91,11 +113,13 @@ void WifiService::poll() {
     state_ = WifiState::Connected;
     ssid_ = WiFi.SSID();
   } else if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+    disconnectReason_ = lastDisconnectReason;
     state_ = WifiState::Failed;
   } else if (state_ == WifiState::Connecting && now - connectStartedAt_ >= 20000) {
     // Some ESP32 core/router combinations remain at WL_DISCONNECTED after
     // an unsuccessful association. Bound the attempt so the UI cannot spin forever.
     WiFi.disconnect(false, false);
+    disconnectReason_ = lastDisconnectReason;
     state_ = WifiState::Failed;
   } else if (state_ != WifiState::Disabled) {
     state_ = WifiState::Connecting;
@@ -107,6 +131,9 @@ bool WifiService::connected() const { return WiFi.status() == WL_CONNECTED; }
 String WifiService::ssid() const { return ssid_; }
 String WifiService::ipAddress() const {
   return connected() ? WiFi.localIP().toString() : String("");
+}
+String WifiService::failureReason() const {
+  return state_ == WifiState::Failed ? describeDisconnect(disconnectReason_) : String("");
 }
 int8_t WifiService::rssi() const {
   return connected() ? static_cast<int8_t>(WiFi.RSSI()) : 0;
