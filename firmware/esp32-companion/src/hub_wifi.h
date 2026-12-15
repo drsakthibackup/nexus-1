@@ -32,6 +32,7 @@ class WifiService {
   WifiState state_ = WifiState::Disabled;
   String ssid_;
   uint32_t lastStateCheck_ = 0;
+  uint32_t connectStartedAt_ = 0;
   bool started_ = false;
 };
 
