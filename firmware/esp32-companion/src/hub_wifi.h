@@ -18,7 +18,7 @@ enum class WifiState : uint8_t {
 class WifiService {
  public:
   void begin();
-  bool connect(const String& ssid, const String& password);
+  bool connect(const String& ssid, const String& password, int32_t channel = 0, const uint8_t* bssid = nullptr);
   void disconnect(bool eraseCredentials = false);
   void poll();
 
