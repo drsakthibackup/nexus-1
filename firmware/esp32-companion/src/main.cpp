@@ -28,6 +28,11 @@ constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
 nexus::hub::WifiService wifiService;
 enum class Page:uint8_t { Home, Tests, SD, XY, Settings };
+enum class WifiField:uint8_t { SSID, Password };
+WifiField wifiField=WifiField::SSID;
+String wifiSsid="", wifiPassword="";
+bool wifiUpper=false;
+uint32_t lastWifiPaint=0;
 Page page=Page::Home;
 bool wasDown=false;
 uint32_t lastTap=0, touchReadyAt=0;
@@ -54,7 +59,7 @@ void header(){
 }
 void nav(){
  tft.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
- const char* names[]={"HOME","TEST","SD","XY","INFO"};
+ const char* names[]={"HOME","TEST","SD","XY","WIFI"};
  const Page pages[]={Page::Home,Page::Tests,Page::SD,Page::XY,Page::Settings};
  for(int i=0;i<5;i++){
   int x=i*48; bool a=page==pages[i];
@@ -179,6 +184,35 @@ void onTap(int x,int y){
   page=Page::SD;if(!sdTried)checkSD();drawPage();return;
  }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
+ if(page==Page::Settings){
+  if(y>=83&&y<109){wifiField=WifiField::SSID;drawPage();return;}
+  if(y>=112&&y<138){wifiField=WifiField::Password;drawPage();return;}
+  if(y>=143&&y<224){
+   const char* rows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
+   int row=(y-143)/27;int count=strlen(rows[row]);int start=row==0?10:(row==1?21:43);int keyW=row==0?21:22;
+   int idx=(x-start)/(keyW+1);
+   if(idx>=0&&idx<count&&x>=start+idx*(keyW+1)){
+    char c=rows[row][idx];if(wifiUpper)c=toupper(c);
+    if(wifiField==WifiField::SSID){if(wifiSsid.length()<32)wifiSsid+=c;}
+    else if(wifiPassword.length()<63)wifiPassword+=c;
+    drawPage();return;
+   }
+  }
+  if(y>=224&&y<249){
+   if(x<42)wifiUpper=!wifiUpper;
+   else if(x<113){if(wifiField==WifiField::SSID){if(wifiSsid.length()<32)wifiSsid+=" ";}else if(wifiPassword.length()<63)wifiPassword+=" ";}
+   else if(x<148){if(wifiField==WifiField::SSID)wifiSsid.remove(wifiSsid.length()?wifiSsid.length()-1:0);else wifiPassword.remove(wifiPassword.length()?wifiPassword.length()-1:0);}
+   else if(x<183){if(wifiField==WifiField::SSID)wifiSsid="";else wifiPassword="";}
+   else wifiField=wifiField==WifiField::SSID?WifiField::Password:WifiField::SSID;
+   drawPage();return;
+  }
+  if(y>=253&&y<276){
+   if(x<145){
+    if(wifiService.connect(wifiSsid,wifiPassword)){wifiField=WifiField::SSID;}
+   }else{wifiSsid="";wifiPassword="";}
+   drawPage();return;
+  }
+ }
  // XY movement is handled continuously in loop(); avoid a full-page redraw on touch-down.
 }
 }
