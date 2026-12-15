@@ -199,9 +199,11 @@ void loop(){
   if(now-redrawAt>=12 && (x!=px || y!=py)){
    redrawAt=now;
    const int oldX=px,oldY=py;
-   // Keep the complete marker inside the rounded touch surface.
-   px=constrain(x,32,208);
-   py=constrain(y,128,249);
+   // Keep the complete marker clear of the rounded pad border.
+   // The marker's outer ring has an 11 px radius; leave a visible gap
+   // so dragging to an edge cannot paint over the grid outline.
+   px=constrain(x,34,205);
+   py=constrain(y,130,246);
    restoreXYMarker(oldX,oldY);
    tft.fillRect(14,263,130,16,BG);
    label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
