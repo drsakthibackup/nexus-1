@@ -46,8 +46,10 @@ bool WifiService::connect(const String& ssid, const String& password) {
 
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) return false;
-  const bool saved = prefs.putString(SSID_KEY, ssid) > 0 &&
-                     prefs.putString(PASSWORD_KEY, password) > 0;
+  const bool saved = prefs.putString(SSID_KEY, ssid) > 0;
+  // An empty password is valid for an open Wi-Fi network; Preferences returns
+  // zero bytes written for an empty string, so do not treat that as failure.
+  prefs.putString(PASSWORD_KEY, password);
   prefs.end();
   if (!saved) return false;
 
