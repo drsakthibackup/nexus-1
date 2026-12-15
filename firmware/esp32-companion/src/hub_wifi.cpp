@@ -75,7 +75,7 @@ void WifiService::begin() {
   Serial.printf("[NEXUS][WiFi] startup join requested for '%s'\n", savedSsid.c_str());
 }
 
-bool WifiService::connect(const String& ssid, const String& password) {
+bool WifiService::connect(const String& ssid, const String& password, int32_t channel, const uint8_t* bssid) {
   if (ssid.isEmpty() || ssid.length() > 32 || password.length() > 63 ||
       state_ == WifiState::Connecting) {
     return false;
@@ -91,7 +91,8 @@ bool WifiService::connect(const String& ssid, const String& password) {
   lastDisconnectReason = 0;
 
   WiFi.mode(WIFI_STA);
-  WiFi.begin(ssid.c_str(), password.c_str());
+  // Pin the join to the exact access point selected from the scan list.
+  WiFi.begin(ssid.c_str(), password.c_str(), channel, bssid, true);
   state_ = WifiState::Connecting;
   connectStartedAt_ = millis();
   Serial.printf("[NEXUS][WiFi] joining '%s' (password length=%u)\\n",
