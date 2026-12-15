@@ -21,6 +21,7 @@ void onWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
 String describeDisconnect(uint16_t reason) {
   switch (reason) {
     case 2: return "AUTH EXPIRED";
+    case 8: return "DISCONNECTED (LOCAL/AP)";
     case 15: return "HANDSHAKE TIMEOUT";
     case 201: return "AP NOT FOUND";
     case 202: return "WRONG PASSWORD / AUTH";
@@ -79,7 +80,9 @@ bool WifiService::connect(const String& ssid, const String& password) {
   lastDisconnectReason = 0;
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
-  WiFi.disconnect(false, false);
+  // Do not issue a disconnect immediately before connecting: ESP32 reports
+  // that deliberate teardown as reason 8 (ASSOC_LEAVE), which can mask the
+  // actual result of the new association attempt.
   WiFi.begin(ssid.c_str(), password.c_str());
   state_ = WifiState::Connecting;
   lastStateCheck_ = millis();
@@ -118,7 +121,9 @@ void WifiService::poll() {
   } else if (state_ == WifiState::Connecting && now - connectStartedAt_ >= 20000) {
     // Some ESP32 core/router combinations remain at WL_DISCONNECTED after
     // an unsuccessful association. Bound the attempt so the UI cannot spin forever.
-    WiFi.disconnect(false, false);
+    // Preserve the reason captured from the connection attempt. Calling
+    // WiFi.disconnect() here can generate reason 8 and overwrite the useful
+    // diagnostic with our own timeout cleanup.
     disconnectReason_ = lastDisconnectReason;
     state_ = WifiState::Failed;
   } else if (state_ != WifiState::Disabled) {
