@@ -47,7 +47,6 @@ void WifiService::begin() {
   started_ = true;
   WiFi.onEvent(onWiFiEvent);
   WiFi.setAutoReconnect(false);
-  WiFi.setSleep(false);
 
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, true)) {
@@ -69,7 +68,6 @@ void WifiService::begin() {
   lastDisconnectReason = 0;
   disconnectReason_ = 0;
   WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);
   WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
   state_ = WifiState::Connecting;
   lastStateCheck_ = millis();
@@ -83,28 +81,53 @@ bool WifiService::connect(const String& ssid, const String& password) {
     return false;
   }
 
-  // A completed async scan can retain the radio and scan result buffer.
-  // Release it before starting a single, controlled association attempt.
+  // Match FM1 Buddy's proven join sequence: leave the completed scan,
+  // enter station mode, begin once, and poll the driver for up to 15 seconds.
+  // Do not power-cycle the radio immediately before the WPA handshake.
   WiFi.scanDelete();
-  WiFi.setAutoReconnect(false);
-  WiFi.setSleep(false);
-  WiFi.disconnect(true, false);
-  WiFi.mode(WIFI_OFF);
-  delay(50);
-
   ssid_ = ssid;
   pendingPassword_ = password;
   disconnectReason_ = 0;
   lastDisconnectReason = 0;
-  WiFi.mode(WIFI_STA);
-  WiFi.setSleep(false);
-  WiFi.begin(ssid.c_str(), password.c_str());
 
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(ssid.c_str(), password.c_str());
   state_ = WifiState::Connecting;
-  lastStateCheck_ = millis();
-  connectStartedAt_ = lastStateCheck_;
-  Serial.printf("[NEXUS][WiFi] join requested for '%s'\n", ssid.c_str());
-  return true;
+  connectStartedAt_ = millis();
+  Serial.printf("[NEXUS][WiFi] joining '%s' (password length=%u)\\n",
+                ssid.c_str(), static_cast<unsigned>(password.length()));
+
+  const uint32_t startedAt = millis();
+  while (millis() - startedAt < CONNECT_TIMEOUT_MS) {
+    const wl_status_t status = WiFi.status();
+    if (status == WL_CONNECTED) {
+      state_ = WifiState::Connected;
+      ssid_ = WiFi.SSID();
+      if (!saveCredentials(ssid_, pendingPassword_)) {
+        Serial.println("[NEXUS][WiFi] connected, but saving credentials failed");
+      } else {
+        Serial.println("[NEXUS][WiFi] connected; credentials saved");
+      }
+      pendingPassword_ = "";
+      Serial.printf("[NEXUS][WiFi] IP=%s RSSI=%d\\n",
+                    WiFi.localIP().toString().c_str(), WiFi.RSSI());
+      return true;
+    }
+    if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL) {
+      break;
+    }
+    delay(50);
+  }
+
+  disconnectReason_ = lastDisconnectReason;
+  Serial.printf("[NEXUS][WiFi] join failed: status=%d reason=%u (%s)\\n",
+                static_cast<int>(WiFi.status()), disconnectReason_,
+                describeDisconnect(disconnectReason_).c_str());
+  WiFi.disconnect(true);
+  WiFi.mode(WIFI_OFF);
+  pendingPassword_ = "";
+  state_ = WifiState::Failed;
+  return false;
 }
 
 void WifiService::disconnect(bool eraseCredentials) {
