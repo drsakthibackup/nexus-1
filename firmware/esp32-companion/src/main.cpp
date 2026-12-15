@@ -160,10 +160,46 @@ void drawXY(){
  drawXYGrid();drawXYMarker();
  label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
 }
+String wifiStateText(){
+ switch(wifiService.state()){
+  case nexus::hub::WifiState::Connected:return "CONNECTED "+wifiService.ipAddress();
+  case nexus::hub::WifiState::Connecting:return "CONNECTING...";
+  case nexus::hub::WifiState::Failed:return "CONNECTION FAILED";
+  default:return "NOT CONNECTED";
+ }
+}
+void drawWifiKey(const String& key,int x,int y,int w){
+ tft.fillRoundRect(x,y,w,23,3,PANEL2);
+ tft.drawRoundRect(x,y,w,23,3,0x39E7);
+ tft.setTextSize(1);tft.setTextColor(WHITE,PANEL2);
+ tft.setCursor(x+(w-tft.textWidth(key))/2,y+8);tft.print(key);
+}
 void drawSettings(){
- panel(10,54,220,42);label("BOARD PROFILE",20,68,2,WHITE);
- const char* lines[]={"DIYMORE / LCDWIKI ES3C28P","ESP32-S3 / 16MB flash","ILI9341 240 x 320 SPI","FT6336G capacitive I2C","SD_MMC 4-bit / 1-bit fallback","USB-MIDI host: NOT ENABLED"};
- for(int i=0;i<6;i++){panel(10,105+i*27,220,23);label(lines[i],17,112+i*27,1,i==5?AMBER:MUTED);}
+ panel(10,50,220,29);
+ label(wifiStateText(),16,60,1,wifiService.connected()?GREEN:AMBER);
+ panel(10,83,220,25,wifiField==WifiField::SSID?ACCENT:PANEL2);
+ label("SSID: "+wifiSsid,15,91,1,WHITE,wifiField==WifiField::SSID?BG:PANEL2);
+ panel(10,112,220,25,wifiField==WifiField::Password?ACCENT:PANEL2);
+ String masked="";for(size_t i=0;i<wifiPassword.length();i++)masked+="*";
+ label("PASS: "+masked,15,120,1,WHITE,wifiField==WifiField::Password?BG:PANEL2);
+ const char* rows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
+ for(int row=0;row<3;row++){
+  String keys=rows[row];int count=keys.length();int keyW=row==0?21:22;
+  int start=row==0?10:(row==1?21:43);
+  for(int i=0;i<count;i++){
+   String k=String(keys[i]);if(wifiUpper)k.toUpperCase();
+   drawWifiKey(k,start+i*(keyW+1),143+row*27,keyW);
+  }
+ }
+ drawWifiKey(wifiUpper?"ABC":"abc",10,224,31);
+ drawWifiKey("SPACE",44,224,67);
+ drawWifiKey("DEL",114,224,32);
+ drawWifiKey("CLR",149,224,32);
+ drawWifiKey("NEXT",184,224,46);
+ tft.fillRoundRect(10,253,132,20,4,ACCENT);
+ label("SAVE / CONNECT",19,258,1,TFT_BLACK,ACCENT);
+ tft.fillRoundRect(148,253,82,20,4,PANEL2);
+ label("CLEAR",170,258,1,WHITE,PANEL2);
 }
 void drawPage(){
  tft.fillScreen(BG);header();
