@@ -47,6 +47,7 @@ void WifiService::begin() {
   started_ = true;
   WiFi.onEvent(onWiFiEvent);
   WiFi.setAutoReconnect(false);
+  WiFi.setSleep(false);
 
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, true)) {
@@ -68,6 +69,7 @@ void WifiService::begin() {
   lastDisconnectReason = 0;
   disconnectReason_ = 0;
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(savedSsid.c_str(), savedPassword.c_str());
   state_ = WifiState::Connecting;
   lastStateCheck_ = millis();
@@ -85,6 +87,8 @@ bool WifiService::connect(const String& ssid, const String& password) {
   // Release it before starting a single, controlled association attempt.
   WiFi.scanDelete();
   WiFi.setAutoReconnect(false);
+  WiFi.setSleep(false);
+  WiFi.disconnect(true, false);
   WiFi.mode(WIFI_OFF);
   delay(50);
 
@@ -93,6 +97,7 @@ bool WifiService::connect(const String& ssid, const String& password) {
   disconnectReason_ = 0;
   lastDisconnectReason = 0;
   WiFi.mode(WIFI_STA);
+  WiFi.setSleep(false);
   WiFi.begin(ssid.c_str(), password.c_str());
 
   state_ = WifiState::Connecting;
