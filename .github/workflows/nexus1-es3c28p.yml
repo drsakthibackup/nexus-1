@@ -55,6 +55,7 @@ jobs:
           cp "$BUILD/firmware.factory.bin" "$OUT/nexus1-es3c28p-merged.bin"
           mkdir -p site/firmware
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-merged.bin
+          cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-build27.bin
           cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
           NEXUS-1 ES3C28P hardware-test build
 
