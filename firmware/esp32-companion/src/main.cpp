@@ -99,12 +99,13 @@ void checkSD(){
 }
 void drawHome(){
  panel(10,54,220,78);
+ tft.drawRoundRect(10,54,220,78,8,ACCENT);
  label("PROTOTYPE STATUS",20,65,1,MUTED);
  label("DISPLAY + TOUCH",20,84,2,GREEN);
- label("Hardware diagnostic build",20,112,1,WHITE);
- panel(10,142,105,58);label("TOUCH",20,153,1,MUTED);label("ACTIVE",20,174,2,GREEN);
- panel(125,142,105,58);label("SD CARD",135,153,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"NOT TESTED",135,174,sdTried?1:1,sdReady?GREEN:AMBER);
- panel(10,211,220,54);label("NEXT: FM1 USB / MIDI LINK",20,222,1,ACCENT);label("Not enabled in this hardware build",20,240,1,MUTED);
+ label("TAP TO OPEN HARDWARE TESTS",20,112,1,WHITE);
+ panel(10,142,105,58);tft.drawRoundRect(10,142,105,58,8,ACCENT);label("TOUCH",20,153,1,MUTED);label("OPEN XY TEST",20,174,1,GREEN);
+ panel(125,142,105,58);tft.drawRoundRect(125,142,105,58,8,ACCENT);label("SD CARD",135,153,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"OPEN SD TEST",135,174,1,sdReady?GREEN:AMBER);
+ panel(10,211,220,54);tft.drawRoundRect(10,211,220,54,8,ACCENT);label("FM1 USB / MIDI LINK",20,222,1,ACCENT);label("TAP FOR BOARD / LINK STATUS",20,240,1,MUTED);
 }
 void drawTests(){
  panel(10,54,220,42);label("HARDWARE CHECKS",20,68,2,WHITE);
@@ -141,6 +142,17 @@ void drawPage(){
 }
 void onTap(int x,int y){
  if(y>=NAV_Y){int i=x/48;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::XY,Page::Settings};if(i>=0&&i<5){page=p[i];if(page==Page::SD&&!sdTried)checkSD();drawPage();}return;}
+ if(page==Page::Home){
+  if(y>=54&&y<=132){page=Page::Tests;drawPage();return;}
+  if(y>=142&&y<=200&&x>=10&&x<=115){page=Page::XY;drawPage();return;}
+  if(y>=142&&y<=200&&x>115&&x<=230){page=Page::SD;if(!sdTried)checkSD();drawPage();return;}
+  if(y>=211&&y<=265){page=Page::Settings;drawPage();return;}
+ }
+ if(page==Page::Tests&&y>=105&&y<=225){
+  if(y<145){page=Page::Settings;drawPage();return;}
+  if(y<188){page=Page::XY;drawPage();return;}
+  page=Page::SD;if(!sdTried)checkSD();drawPage();return;
+ }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
  if(page==Page::XY&&y>=116&&y<=261&&x>=20&&x<=220){px=x;py=y;drawPage();}
 }
