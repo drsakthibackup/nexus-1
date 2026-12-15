@@ -193,7 +193,7 @@ void loop(){
  if(down&&!wasDown&&now-lastTap>180){lastTap=now;onTap(x,y);}
  if(down&&page==Page::XY&&x>=20&&x<=220&&y>=116&&y<=261){
   static uint32_t redrawAt=0;
-  if(now-redrawAt>=25 && (x!=px || y!=py)){
+  if(now-redrawAt>=12 && (x!=px || y!=py)){
    redrawAt=now;
    const int oldX=px,oldY=py;
    // Keep the complete marker inside the rounded touch surface.
@@ -204,5 +204,5 @@ void loop(){
    label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
   }
  }
- wasDown=down;delay(4);
+ wasDown=down;delay(1);
 }
