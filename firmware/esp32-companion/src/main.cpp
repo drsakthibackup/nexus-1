@@ -311,7 +311,7 @@ void onTap(int x,int y){
   if(y>=54&&y<=132){page=Page::Tests;drawPage();return;}
   if(y>=142&&y<=200&&x>=10&&x<=115){page=Page::XY;drawPage();return;}
   if(y>=142&&y<=200&&x>115&&x<=230){page=Page::SD;if(!sdTried)checkSD();drawPage();return;}
-  if(y>=211&&y<=265){page=Page::Wifi;drawPage();return;}
+  if(y>=211&&y<=265){page=Page::Settings;drawPage();return;}
  }
  if(page==Page::Tests&&y>=105&&y<=225){
   if(y<145){page=Page::Settings;drawPage();return;}
