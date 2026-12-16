@@ -6,12 +6,13 @@
 namespace nexus {
 namespace hub {
 
-enum class HubState : uint8_t { Empty, Cached, Fetching, Ready, Failed };
+enum class HubState : uint8_t { Empty, Cached, Fetching, Downloading, Ready, Failed };
 
 class FirmwareHubService {
  public:
   void begin(bool sdReady);
   bool refresh(bool wifiConnected);
+  bool download(const FirmwareEntry& entry);
   HubState state() const;
   String status() const;
   uint16_t entryCount() const;
@@ -20,6 +21,8 @@ class FirmwareHubService {
 
  private:
   static void taskEntry(void* arg);
+  static void downloadTaskEntry(void* arg);
+  void downloadTask();
   void fetchTask();
   bool loadCacheLocked();
   void setStateStatus(HubState state, const String& status);
@@ -33,6 +36,7 @@ class FirmwareHubService {
   bool sdReady_ = false;
   bool hasCache_ = false;
   bool taskRunning_ = false;
+  FirmwareEntry downloadEntry_;
 };
 
 }  // namespace hub
