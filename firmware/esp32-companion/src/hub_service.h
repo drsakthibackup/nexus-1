@@ -17,6 +17,9 @@ class FirmwareHubService {
   uint16_t entryCount() const;
   bool entryAt(uint16_t index, FirmwareEntry& out) const;
   bool hasCache() const;
+  void scanLocalFiles();
+  uint16_t localEntryCount() const;
+  bool localEntryAt(uint16_t index, FirmwareEntry& out) const;
 
  private:
   static void taskEntry(void* arg);
@@ -28,6 +31,7 @@ class FirmwareHubService {
 
   mutable SemaphoreHandle_t mutex_ = nullptr;
   Catalogue catalogue_;
+  std::vector<FirmwareEntry> localFirmwares_;
   HubState state_ = HubState::Empty;
   String status_ = "Open Firmware Hub to initialise";
   bool sdReady_ = false;
