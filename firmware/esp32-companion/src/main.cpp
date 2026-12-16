@@ -8,6 +8,7 @@
 #include "fm1dock_session.h"
 #include "hub_service.h"
 #include <WiFi.h>
+#include <algorithm>
 
 #ifndef TOUCH_SDA
 #define TOUCH_SDA 16
