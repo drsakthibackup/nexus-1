@@ -216,7 +216,7 @@ void drawHubDetail(){
  label(title,16,62,1,ACCENT);
  int y=98;
  auto info=[&](const String& key,const String& value){
-  if(value.isEmpty())return;
+  if(value.isEmpty()||y>218)return;
   panel(10,y,220,23,PANEL2);
   String line=key+": "+value;
   if(line.length()>35)line=line.substring(0,35);
@@ -226,18 +226,14 @@ void drawHubDetail(){
  if(selectedSdFirmwarePath.length()){
   info("SOURCE","SD CARD");
   info("FILE",selectedSdFirmwarePath);
-  info("TYPE","LOCAL .fwsc PACKAGE");
+  info("TYPE","LOCAL .FWSC PACKAGE");
   info("STATUS","FILE FOUND ON SD");
  }else{
   info("SOURCE","ONLINE HUB");
   info("AUTHOR",selectedHubEntry.author);
   info("VERSION",selectedHubEntry.version);
   info("PRODUCT",selectedHubEntry.product);
-  info("DATE",selectedHubEntry.date);
   info("SIZE",String(selectedHubEntry.size)+" bytes");
-  info("KIND",selectedHubEntry.kind);
-  info("FILE",selectedHubEntry.fileName);
-  info("SHA256",selectedHubEntry.sha256.substring(0,16)+"...");
  }
  panel(10,252,220,20,PANEL2);
  label("BACK TO FIRMWARE LIST",48,258,1,ACCENT,PANEL2);
