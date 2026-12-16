@@ -57,21 +57,33 @@ uint16_t hubScrollIndex=0;
 bool hubShowSd=true;
 std::vector<String> sdFirmwareFiles;
 bool sdFirmwareFolderFound=false;
-void scanSdFirmwareFiles(){
- sdFirmwareFiles.clear(); sdFirmwareFolderFound=false;
- if(!sdReady)return;
- File dir=SD_MMC.open("/fm1");
+void scanSdFirmwareFolder(const String& folder,uint8_t depth){
+ if(depth>6)return;
+ File dir=SD_MMC.open(folder);
  if(!dir||!dir.isDirectory()){if(dir)dir.close();return;}
- sdFirmwareFolderFound=true;
  File file=dir.openNextFile();
  while(file){
-  if(!file.isDirectory()){
-   String name=String(file.name());String lower=name;lower.toLowerCase();
-   if(lower.endsWith(".fwsc"))sdFirmwareFiles.push_back(name);
+  String entryName=String(file.name());
+  String fullPath=entryName.startsWith("/")?entryName:(folder.endsWith("/")?folder+entryName:folder+"/"+entryName);
+  if(file.isDirectory()){
+   file.close();
+   scanSdFirmwareFolder(fullPath,depth+1);
+  }else{
+   String lower=fullPath;lower.toLowerCase();
+   if(lower.endsWith(".fwsc"))sdFirmwareFiles.push_back(fullPath);
+   file.close();
   }
-  file.close();file=dir.openNextFile();
+  file=dir.openNextFile();
  }
  dir.close();
+}
+void scanSdFirmwareFiles(){
+ sdFirmwareFiles.clear();sdFirmwareFolderFound=false;
+ if(!sdReady)return;
+ File root=SD_MMC.open("/fm1");
+ if(!root||!root.isDirectory()){if(root)root.close();return;}
+ root.close();sdFirmwareFolderFound=true;
+ scanSdFirmwareFolder("/fm1",0);
  std::sort(sdFirmwareFiles.begin(),sdFirmwareFiles.end(),[](const String&a,const String&b){return a.compareTo(b)<0;});
 }
 
@@ -323,7 +335,7 @@ void drawPage(){
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdTried)checkSD();drawPage();}return;}
+ if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdTried)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Home){
   if(y>=54&&y<=120){page=Page::Tests;drawPage();return;}
   if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdTried)checkSD();hubShowSd=true;scanSdFirmwareFiles();drawPage();return;}
