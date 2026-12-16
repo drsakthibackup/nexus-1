@@ -75,7 +75,7 @@ jobs:
 
           First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
           After flashing, open serial monitor at 115200 baud.
-          SD test is user-triggered and does not write files. USB-MIDI host is deliberately disabled.
+          USB host detection is enabled: NEXUS-1 hands the ESP32-S3 USB PHY to TinyUSB host mode after startup and scans for USB-MIDI devices. The screen reports generic MIDI/FM1 detection when a matching product descriptor is available. This is detection-only: no MIDI/SysEx commands, firmware transfer, or engine deployment are performed. USB CDC serial may stop when host mode starts; use the on-screen status indicators.
           EOF
           cat > "$OUT/BUILD-MANIFEST.txt" <<EOF
           Target: DIYMORE / LCDWIKI ES3C28P
@@ -83,8 +83,9 @@ jobs:
           Framework: Arduino ESP32
           Flash: 16MB
           Build commit: ${GITHUB_SHA}
-          Firmware scope: display/touch UI, navigation, XY touch test, SD mount/capacity diagnostic
-          Not implemented: FM1 USB-MIDI host link, engine deployment, live MIDI monitor/transmit
+          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB host MIDI-device enumeration and FM1 product-name detection
+          Not implemented: MIDI/SysEx control, firmware transfer/deployment, live MIDI monitor/transmit
+          USB host hardware validation: NOT PERFORMED by CI
           Physical hardware validation: NOT PERFORMED by CI
           EOF
           cd "$OUT"
