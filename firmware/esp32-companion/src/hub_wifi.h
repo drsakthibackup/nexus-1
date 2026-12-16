@@ -37,6 +37,8 @@ class WifiService {
   uint32_t connectStartedAt_ = 0;
   bool started_ = false;
   uint16_t disconnectReason_ = 0;
+  uint16_t failureStationEvent_ = 0;
+  int failureStatus_ = 0;
 };
 
 }  // namespace hub
