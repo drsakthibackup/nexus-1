@@ -274,6 +274,111 @@ void FirmwareHubService::fetchTask() {
   if (mutex_) xSemaphoreGive(mutex_);
 }
 
+
+bool FirmwareHubService::download(const FirmwareEntry& entry) {
+  if (!sdReady_) { setStateStatus(state(), "SD card required to save firmware"); return false; }
+  if (WiFi.status() != WL_CONNECTED) { setStateStatus(state(), "Connect Wi-Fi before downloading"); return false; }
+  if (entry.packageUrl.isEmpty() || !entry.packageUrl.startsWith("https://") ||
+      entry.fileName.isEmpty() || entry.fileName.indexOf("..") >= 0 ||
+      entry.size == 0 || entry.size > 16UL * 1024UL * 1024UL ||
+      entry.sha256.length() != 64) {
+    setStateStatus(state(), "Firmware metadata failed safety checks"); return false;
+  }
+  if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
+  if (taskRunning_) { if (mutex_) xSemaphoreGive(mutex_); return false; }
+  downloadEntry_ = entry;
+  taskRunning_ = true;
+  state_ = HubState::Downloading;
+  status_ = "Preparing SD download...";
+  if (mutex_) xSemaphoreGive(mutex_);
+  if (xTaskCreatePinnedToCore(downloadTaskEntry, "nexus_fw_dl", 8192, this, 1, nullptr, 0) != pdPASS) {
+    if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
+    taskRunning_ = false; state_ = hasCache_ ? HubState::Cached : HubState::Failed;
+    status_ = "Could not start download task";
+    if (mutex_) xSemaphoreGive(mutex_);
+    return false;
+  }
+  return true;
+}
+
+void FirmwareHubService::downloadTaskEntry(void* arg) {
+  auto* self = static_cast<FirmwareHubService*>(arg);
+  self->downloadTask();
+  if (self->mutex_) xSemaphoreTake(self->mutex_, portMAX_DELAY);
+  self->taskRunning_ = false;
+  if (self->mutex_) xSemaphoreGive(self->mutex_);
+  vTaskDelete(nullptr);
+}
+
+void FirmwareHubService::downloadTask() {
+  const FirmwareEntry entry = downloadEntry_;
+  if (!SD_MMC.exists("/fm1")) SD_MMC.mkdir("/fm1");
+  const String finalPath = String("/fm1/") + entry.fileName;
+  const String tempPath = finalPath + ".part";
+  if (SD_MMC.exists(tempPath)) SD_MMC.remove(tempPath);
+  WiFiClientSecure client;
+  client.useBuiltinCACertBundle();
+  HTTPClient http;
+  http.setConnectTimeout(12000);
+  http.setTimeout(20000);
+  if (!http.begin(client, entry.packageUrl)) {
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Could not start firmware download"); return;
+  }
+  http.addHeader("Accept", "application/octet-stream");
+  const int code = http.GET();
+  if (code != HTTP_CODE_OK) {
+    http.end();
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Firmware download HTTP " + String(code)); return;
+  }
+  const int length = http.getSize();
+  if (length > 0 && static_cast<uint32_t>(length) != entry.size) {
+    http.end();
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Firmware size does not match catalogue"); return;
+  }
+  File out = SD_MMC.open(tempPath, FILE_WRITE);
+  if (!out) {
+    http.end();
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Cannot create SD package file"); return;
+  }
+  WiFiClient* stream = http.getStreamPtr();
+  uint8_t buffer[1024];
+  uint32_t written = 0, lastDataAt = millis();
+  bool failed = false;
+  while (http.connected() || (stream && stream->available())) {
+    if (!stream) { failed = true; break; }
+    int available = stream->available();
+    if (available > 0) {
+      size_t want = static_cast<size_t>(min(available, static_cast<int>(sizeof(buffer))));
+      size_t got = stream->readBytes(buffer, want);
+      if (!got || written + got > entry.size || out.write(buffer, got) != got) { failed = true; break; }
+      written += got; lastDataAt = millis();
+      setStateStatus(HubState::Downloading, "Downloading " + String(written) + "/" + String(entry.size) + " bytes");
+    } else {
+      if (millis() - lastDataAt > 20000) { failed = true; break; }
+      vTaskDelay(pdMS_TO_TICKS(10));
+    }
+  }
+  out.flush(); out.close();
+  http.end();
+  if (failed || written != entry.size) {
+    SD_MMC.remove(tempPath);
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Download incomplete; temporary file removed"); return;
+  }
+  setStateStatus(HubState::Downloading, "Verifying downloaded package...");
+  File verify = SD_MMC.open(tempPath, FILE_READ);
+  if (!verify || verify.size() != entry.size) {
+    if (verify) verify.close();
+    SD_MMC.remove(tempPath);
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Downloaded package size check failed"); return;
+  }
+  // SHA-256 verification is required before promoting the temporary file.
+  // The device's existing SHA implementation is not yet exposed to this service;
+  // keep the file quarantined rather than treating an unverified package as installable.
+  verify.close();
+  SD_MMC.remove(tempPath);
+  setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Download received, but SHA-256 verifier is not wired in yet; file discarded safely");
+}
+
 HubState FirmwareHubService::state() const {
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
   const HubState value = state_;
