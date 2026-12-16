@@ -4,6 +4,7 @@
 #include <SD_MMC.h>
 #include <TFT_eSPI.h>
 #include "hub_wifi.h"
+#include "usb_host.h"
 #include <WiFi.h>
 
 #ifndef TOUCH_SDA
@@ -61,6 +62,7 @@ void header(){
  tft.fillRect(0,0,SW,HEADER_H,TFT_BLACK);
  label("NEXUS-1",12,8,2,ACCENT,TFT_BLACK);
  label("HW TEST 0.2",137,15,1,MUTED,TFT_BLACK);
+ label(nexus::usb::fm1Connected()?"FM1+":"FM1-",202,15,1,nexus::usb::fm1Connected()?GREEN:AMBER,TFT_BLACK);
  tft.drawFastHLine(0,HEADER_H-1,SW,ACCENT);
 }
 void nav(){
@@ -125,7 +127,7 @@ void drawTests(){
  rowStatus(105,"LCD / BACKLIGHT",true,"Screen is drawing this page");
  rowStatus(147,"FT6336 TOUCH",touchBusSeen,"I2C 0x38 / reads "+String(touchReads));
  rowStatus(189,"MICRO SD",sdTried&&sdReady,sdTried?sdMessage:"Tap SD page to test");
- panel(10,233,220,32);label("Tap SD tab to mount / inspect card",18,244,1,ACCENT);
+ rowStatus(231,"FM1 USB / MIDI",nexus::usb::fm1Connected(),String(nexus::usb::statusText())+" "+nexus::usb::deviceName());
 }
 void drawSD(){
  panel(10,54,220,48);label("MICRO SD DIAGNOSTIC",18,69,2,WHITE);
@@ -355,9 +357,17 @@ void setup(){
  Wire.beginTransmission(TOUCH_ADDR);touchBusSeen=(Wire.endTransmission()==0);
  Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
  Serial.println("[NEXUS] SD test is user-triggered from SD tab; no files are written.");
+ nexus::usb::begin();
 }
 void loop(){
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
+ static nexus::usb::State lastUsbUiState = nexus::usb::State::Waiting;
+ nexus::usb::poll();
+ const nexus::usb::State currentUsbUiState = nexus::usb::state();
+ if(currentUsbUiState!=lastUsbUiState){
+  lastUsbUiState=currentUsbUiState;
+  if(page==Page::Home || page==Page::Tests) drawPage();
+ }
  wifiService.poll();
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Settings && currentWifiUiState!=lastWifiUiState){

@@ -1,0 +1,15 @@
+#pragma once
+#include <Arduino.h>
+namespace nexus::usb {
+enum class State : uint8_t { Waiting, Starting, HostReady, DeviceFound, MidiFound, Fm1Found, Error };
+void begin();
+void poll();
+State state();
+const char* statusText();
+const char* deviceName();
+bool fm1Connected();
+bool midiConnected();
+void onUsbDeviceMount();
+void onMidiMount(uint8_t index, uint8_t deviceAddress);
+void onMidiUnmount(uint8_t index);
+}
