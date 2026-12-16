@@ -7,8 +7,8 @@ namespace nexus {
 namespace hub {
 namespace {
 
-constexpr size_t MAX_CATALOGUE_BYTES = 512 * 1024;
-constexpr size_t MAX_FIRMWARE_ENTRIES = 256;
+constexpr size_t MAX_CATALOGUE_BYTES = 6 * 1024 * 1024;
+constexpr size_t MAX_FIRMWARE_ENTRIES = 1024;
 
 bool isHexSha256(const String& value) {
   if (value.length() != 64) return false;
@@ -23,6 +23,10 @@ bool isHexSha256(const String& value) {
 String lastPathPart(const String& value) {
   const int slash = value.lastIndexOf('/');
   return slash >= 0 ? value.substring(slash + 1) : value;
+}
+
+bool isFm1Product(const String& product) {
+  return product.startsWith("FM-1_") || product.equalsIgnoreCase("FM-1");
 }
 
 bool readEntry(const String& key, JsonObjectConst object, FirmwareEntry& entry) {
@@ -57,15 +61,28 @@ bool readEntry(const String& key, JsonObjectConst object, FirmwareEntry& entry) 
     }
   }
 
-  // Only list packages with enough metadata to verify before they can be offered
-  // for download. This is not a substitute for validating the package contents.
   return !entry.name.isEmpty() &&
          entry.packageUrl.startsWith("https://") &&
          !entry.fileName.isEmpty() &&
          entry.fileName.indexOf("..") < 0 &&
-         !entry.product.isEmpty() &&
+         isFm1Product(entry.product) &&
          entry.size > 0 &&
          isHexSha256(entry.sha256);
+}
+
+void configureFilter(JsonDocument& filter) {
+  filter["updated"] = true;
+  const char* fields[] = {"id", "kind", "name", "author", "what", "version",
+                          "date", "pkg", "file", "product", "sha256",
+                          "size", "beta", "stock"};
+  for (const char* field : fields) {
+    filter["firmwares"][0][field] = true;
+    filter["stock"][field] = true;
+  }
+  filter["firmwares"][0]["hid"]["keyboard"] = true;
+  filter["firmwares"][0]["hid"]["mouse"] = true;
+  filter["stock"]["hid"]["keyboard"] = true;
+  filter["stock"]["hid"]["mouse"] = true;
 }
 
 }  // namespace
@@ -85,12 +102,15 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
     return false;
   }
   if (json.length() > MAX_CATALOGUE_BYTES) {
-    error = "Catalogue exceeds the 512 KiB safety limit.";
+    error = "Catalogue exceeds the 6 MiB safety limit.";
     return false;
   }
 
+  JsonDocument filter;
+  configureFilter(filter);
   JsonDocument document;
-  const DeserializationError parseError = deserializeJson(document, json);
+  const DeserializationError parseError =
+      deserializeJson(document, json, DeserializationOption::Filter(filter));
   if (parseError) {
     error = String("Catalogue JSON is invalid: ") + parseError.c_str();
     return false;
@@ -101,58 +121,79 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
     error = "Catalogue root must be a JSON object.";
     return false;
   }
-
   out.updated = root["updated"] | "";
 
-  // mutant.cloud stores the stock package separately from named releases.
-  JsonObjectConst stock = root["stock"].as<JsonObjectConst>();
-  if (!stock.isNull()) {
-    FirmwareEntry entry;
-    if (readEntry("stock", stock, entry)) {
-      entry.stock = true;
-      entry.name = "M-VAVE stock";
-      if (entry.product.startsWith("FM-1_")) {
-        entry.name += String(" V") + entry.product.substring(5);
-      }
-      entry.author = "M-VAVE";
-      entry.kind = "stock";
-      out.firmwares.push_back(entry);
-    } else {
-      ++out.rejectedEntries;
-    }
-  }
-
-  for (JsonPairConst pair : root) {
-    const String key = pair.key().c_str();
-    if (key == "updated" || key == "stock") continue;
-
-    JsonObjectConst object = pair.value().as<JsonObjectConst>();
-    if (object.isNull()) continue;
-
-    if (out.firmwares.size() >= MAX_FIRMWARE_ENTRIES) {
-      error = "Catalogue contains more than 256 firmware entries; refusing partial index.";
-      out.clear();
-      return false;
-    }
-
+  auto appendEntry = [&](const String& key, JsonObjectConst object) {
     FirmwareEntry entry;
     if (readEntry(key, object, entry)) {
+      if (out.firmwares.size() >= MAX_FIRMWARE_ENTRIES) return false;
       out.firmwares.push_back(entry);
     } else {
       ++out.rejectedEntries;
+    }
+    return true;
+  };
+
+  // Current mutant.cloud schema: { updated, count, firmwares: [...] }.
+  // Filter to FM-1 products so other device families do not consume the index.
+  JsonArrayConst current = root["firmwares"].as<JsonArrayConst>();
+  if (!current.isNull()) {
+    uint16_t ordinal = 0;
+    for (JsonVariantConst value : current) {
+      JsonObjectConst object = value.as<JsonObjectConst>();
+      if (object.isNull()) { ++ordinal; continue; }
+      const String product = object["product"] | "";
+      if (!isFm1Product(product)) { ++ordinal; continue; }
+      if (!appendEntry(String(object["id"] | ordinal), object)) {
+        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        out.clear();
+        return false;
+      }
+      ++ordinal;
+    }
+  } else {
+    // Backward compatibility with the earlier object-keyed catalogue format.
+    JsonObjectConst stock = root["stock"].as<JsonObjectConst>();
+    if (!stock.isNull() && isFm1Product(String(stock["product"] | ""))) {
+      if (!appendEntry("stock", stock)) {
+        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        out.clear();
+        return false;
+      }
+      if (!out.firmwares.empty()) {
+        FirmwareEntry& entry = out.firmwares.back();
+        entry.stock = true;
+        entry.name = "M-VAVE stock";
+        if (entry.product.startsWith("FM-1_"))
+          entry.name += String(" V") + entry.product.substring(5);
+        entry.author = "M-VAVE";
+        entry.kind = "stock";
+      }
+    }
+
+    for (JsonPairConst pair : root) {
+      const String key = pair.key().c_str();
+      if (key == "updated" || key == "stock") continue;
+      JsonObjectConst object = pair.value().as<JsonObjectConst>();
+      if (object.isNull()) continue;
+      if (!isFm1Product(String(object["product"] | ""))) continue;
+      if (!appendEntry(key, object)) {
+        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        out.clear();
+        return false;
+      }
     }
   }
 
   std::sort(out.firmwares.begin(), out.firmwares.end(),
             [](const FirmwareEntry& a, const FirmwareEntry& b) {
-              if (a.name.equalsIgnoreCase(b.name)) {
+              if (a.name.equalsIgnoreCase(b.name))
                 return a.version.compareTo(b.version) < 0;
-              }
               return a.name.compareTo(b.name) < 0;
             });
 
   if (out.firmwares.empty()) {
-    error = "Catalogue parsed, but no entries passed package metadata validation.";
+    error = "Catalogue parsed, but no FM-1 packages passed metadata validation.";
     return false;
   }
   return true;
