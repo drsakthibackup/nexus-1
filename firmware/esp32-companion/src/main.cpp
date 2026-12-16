@@ -33,7 +33,7 @@ constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
-enum class Page:uint8_t { Home, Tests, SD, Hub, XY, Settings, Wifi };
+enum class Page:uint8_t { Home, Tests, SD, Hub, HubDetail, XY, Settings, Wifi };
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
@@ -56,6 +56,8 @@ uint64_t sdTotal=0, sdUsed=0;
 uint16_t hubScrollIndex=0;
 bool hubShowSd=true;
 std::vector<String> sdFirmwareFiles;
+nexus::hub::FirmwareEntry selectedHubEntry;
+String selectedSdFirmwarePath;
 bool sdFirmwareFolderFound=false;
 void scanSdFirmwareFolder(const String& folder,uint8_t depth){
  if(depth>6)return;
@@ -88,7 +90,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
+ switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -206,6 +208,39 @@ void drawHub(){
  panel(125,229,105,20,PANEL);label("NEXT",162,235,1,hubScrollIndex+3<count?ACCENT:MUTED,PANEL);
  panel(10,254,105,20,PANEL2);label(hubShowSd?"RESCAN SD":"REFRESH",29,260,1,ACCENT,PANEL2);
  panel(125,254,105,20,PANEL2);label(hubShowSd?"ONLINE HUB":"SD CARD",148,260,1,WHITE,PANEL2);
+}
+void drawHubDetail(){
+ panel(10,50,220,38);
+ String title=selectedSdFirmwarePath.length()?selectedSdFirmwarePath.substring(selectedSdFirmwarePath.lastIndexOf('/')+1):selectedHubEntry.name;
+ if(title.length()>25)title=title.substring(0,25);
+ label(title,16,62,1,ACCENT);
+ int y=98;
+ auto info=[&](const String& key,const String& value){
+  if(value.isEmpty())return;
+  panel(10,y,220,23,PANEL2);
+  String line=key+": "+value;
+  if(line.length()>35)line=line.substring(0,35);
+  label(line,16,y+7,1,WHITE,PANEL2);
+  y+=26;
+ };
+ if(selectedSdFirmwarePath.length()){
+  info("SOURCE","SD CARD");
+  info("FILE",selectedSdFirmwarePath);
+  info("TYPE","LOCAL .fwsc PACKAGE");
+  info("STATUS","FILE FOUND ON SD");
+ }else{
+  info("SOURCE","ONLINE HUB");
+  info("AUTHOR",selectedHubEntry.author);
+  info("VERSION",selectedHubEntry.version);
+  info("PRODUCT",selectedHubEntry.product);
+  info("DATE",selectedHubEntry.date);
+  info("SIZE",String(selectedHubEntry.size)+" bytes");
+  info("KIND",selectedHubEntry.kind);
+  info("FILE",selectedHubEntry.fileName);
+  info("SHA256",selectedHubEntry.sha256.substring(0,16)+"...");
+ }
+ panel(10,252,220,20,PANEL2);
+ label("BACK TO FIRMWARE LIST",48,258,1,ACCENT,PANEL2);
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
@@ -331,7 +366,7 @@ void drawWifi(){
 }
 void drawPage(){
  tft.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -350,6 +385,16 @@ void onTap(int x,int y){
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
  if(page==Page::Hub){
   if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();drawPage();return;}
+  if(y>=158&&y<224){
+   const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-158)/22);
+   const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
+   if(index<count){
+    selectedSdFirmwarePath="";
+    if(hubShowSd) selectedSdFirmwarePath=sdFirmwareFiles[index];
+    else if(!firmwareHub.entryAt(index,selectedHubEntry)) return;
+    page=Page::HubDetail;drawPage();return;
+   }
+  }
   if(y>=229&&y<250){
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
    if(x<120){if(hubScrollIndex>0)hubScrollIndex--;}else if(hubScrollIndex+3<count)hubScrollIndex++;
@@ -361,6 +406,7 @@ void onTap(int x,int y){
    drawPage();return;
   }
  }
+ if(page==Page::HubDetail&&y>=248&&y<276){page=Page::Hub;drawPage();return;}
  if(page==Page::Settings){
   if(y>=108&&y<157){page=Page::Wifi;drawPage();return;}
   if(y>=166&&y<214){drawPage();return;}
