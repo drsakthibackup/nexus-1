@@ -17,6 +17,13 @@ constexpr char kEtagPath[] = "/NEXUS/HUB/catalog.etag";
 constexpr size_t kMaxBytes = 512 * 1024;
 }
 
+void FirmwareHubService::setStateStatus(HubState state, const String& status) {
+  if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
+  state_ = state;
+  status_ = status;
+  if (mutex_) xSemaphoreGive(mutex_);
+}
+
 void FirmwareHubService::begin(bool sdReady) {
   sdReady_ = sdReady;
   if (!mutex_) mutex_ = xSemaphoreCreateMutex();
@@ -97,22 +104,30 @@ bool FirmwareHubService::saveCache(const String& json, const String& etag) {
 
 bool FirmwareHubService::refresh(bool wifiConnected) {
   if (!wifiConnected) {
-    status_ = "Connect Wi-Fi before refreshing";
+    setStateStatus(state(), "Connect Wi-Fi before refreshing");
     return false;
   }
   if (!sdReady_) {
-    status_ = "SD card required for catalogue cache";
+    setStateStatus(state(), "SD card required for catalogue cache");
     return false;
   }
-  if (taskRunning_) return false;
+  if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
+  if (taskRunning_) {
+    if (mutex_) xSemaphoreGive(mutex_);
+    return false;
+  }
   taskRunning_ = true;
+  const HubState previous = hasCache_ ? HubState::Cached : HubState::Empty;
   state_ = HubState::Fetching;
   status_ = "Connecting to Firmware Hub...";
-  BaseType_t ok = xTaskCreatePinnedToCore(taskEntry, "nexus_hub", 8192, this, 1, nullptr, 0);
+  if (mutex_) xSemaphoreGive(mutex_);
+  const BaseType_t ok = xTaskCreatePinnedToCore(taskEntry, "nexus_hub", 8192, this, 1, nullptr, 0);
   if (ok != pdPASS) {
+    if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
     taskRunning_ = false;
-    state_ = hasCache_ ? HubState::Cached : HubState::Failed;
+    state_ = previous == HubState::Empty ? HubState::Failed : previous;
     status_ = "Could not start Hub task";
+    if (mutex_) xSemaphoreGive(mutex_);
     return false;
   }
   return true;
@@ -121,7 +136,9 @@ bool FirmwareHubService::refresh(bool wifiConnected) {
 void FirmwareHubService::taskEntry(void* arg) {
   auto* self = static_cast<FirmwareHubService*>(arg);
   self->fetchTask();
+  if (self->mutex_) xSemaphoreTake(self->mutex_, portMAX_DELAY);
   self->taskRunning_ = false;
+  if (self->mutex_) xSemaphoreGive(self->mutex_);
   vTaskDelete(nullptr);
 }
 
@@ -134,8 +151,7 @@ void FirmwareHubService::fetchTask() {
   http.setConnectTimeout(12000);
   http.setTimeout(15000);
   if (!http.begin(client, kCatalogueUrl)) {
-    state_ = hasCache_ ? HubState::Cached : HubState::Failed;
-    status_ = "Could not start HTTPS request";
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Could not start HTTPS request");
     return;
   }
   http.addHeader("Accept", "application/json");
@@ -145,41 +161,36 @@ void FirmwareHubService::fetchTask() {
   const int code = http.GET();
   if (code == HTTP_CODE_NOT_MODIFIED) {
     http.end();
-    state_ = hasCache_ ? HubState::Ready : HubState::Failed;
-    status_ = hasCache_ ? "Online: catalogue unchanged" : "Server says unchanged, but no cache";
+    setStateStatus(hasCache() ? HubState::Ready : HubState::Failed,
+                   hasCache() ? "Online: catalogue unchanged" : "Server says unchanged, but no cache");
     return;
   }
   if (code != HTTP_CODE_OK) {
     http.end();
-    state_ = hasCache_ ? HubState::Cached : HubState::Failed;
-    status_ = "HTTPS request failed: " + String(code);
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "HTTPS request failed: " + String(code));
     return;
   }
   const int length = http.getSize();
   if (length > static_cast<int>(kMaxBytes)) {
     http.end();
-    state_ = hasCache_ ? HubState::Cached : HubState::Failed;
-    status_ = "Catalogue exceeds size limit";
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue exceeds size limit");
     return;
   }
   String json = http.getString();
   String newEtag = http.header("ETag");
   http.end();
   if (json.isEmpty() || json.length() > kMaxBytes) {
-    state_ = hasCache_ ? HubState::Cached : HubState::Failed;
-    status_ = "Empty or oversized catalogue response";
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Empty or oversized catalogue response");
     return;
   }
   Catalogue parsed;
   String error;
   if (!parseCatalogueJson(json, parsed, error)) {
-    state_ = hasCache_ ? HubState::Cached : HubState::Failed;
-    status_ = "Catalogue rejected: " + error;
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue rejected: " + error);
     return;
   }
   if (!saveCache(json, newEtag)) {
-    state_ = hasCache_ ? HubState::Cached : HubState::Failed;
-    status_ = "Parsed online, but SD cache write failed";
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Parsed online, but SD cache write failed");
     return;
   }
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
@@ -190,8 +201,18 @@ void FirmwareHubService::fetchTask() {
   if (mutex_) xSemaphoreGive(mutex_);
 }
 
-HubState FirmwareHubService::state() const { return state_; }
-String FirmwareHubService::status() const { return status_; }
+HubState FirmwareHubService::state() const {
+  if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
+  const HubState value = state_;
+  if (mutex_) xSemaphoreGive(mutex_);
+  return value;
+}
+String FirmwareHubService::status() const {
+  if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
+  const String value = status_;
+  if (mutex_) xSemaphoreGive(mutex_);
+  return value;
+}
 uint16_t FirmwareHubService::entryCount() const {
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
   const uint16_t count = static_cast<uint16_t>(catalogue_.firmwares.size());
@@ -205,7 +226,12 @@ bool FirmwareHubService::entryAt(uint16_t index, FirmwareEntry& out) const {
   if (mutex_) xSemaphoreGive(mutex_);
   return valid;
 }
-bool FirmwareHubService::hasCache() const { return hasCache_; }
+bool FirmwareHubService::hasCache() const {
+  if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
+  const bool value = hasCache_;
+  if (mutex_) xSemaphoreGive(mutex_);
+  return value;
+}
 
 }  // namespace hub
 }  // namespace nexus
