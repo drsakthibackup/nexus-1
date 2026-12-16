@@ -83,26 +83,36 @@ void onMidiUnmount(uint8_t index) {
   midiIndex=0xFF;phase=Phase::Offline;txLength=txOffset=rxLength=0;
   strlcpy(status,"FM1 disconnected",sizeof(status));version[0]=0;
 }
+void feedByte(uint8_t b) {
+  if(b==0xF0)rxLength=0;
+  if(rxLength<RX_CAP)rx[rxLength++]=b; else {rxLength=0;return;}
+  if(b==0xF7 && rxLength){handleFrame(rx,rxLength);rxLength=0;}
+}
 void onMidiRx(uint8_t index) {
   if(index!=midiIndex || !tuh_midi_mounted(index))return;
-  uint8_t cable=0, bytes[64];
-  for(;;){
-    uint32_t n=tuh_midi_stream_read(index,&cable,bytes,sizeof(bytes));
-    if(!n)break;
-    for(uint32_t i=0;i<n;i++){
-      uint8_t b=bytes[i];
-      if(b==0xF0)rxLength=0;
-      if(rxLength<RX_CAP)rx[rxLength++]=b; else rxLength=0;
-      if(b==0xF7 && rxLength){handleFrame(rx,rxLength);rxLength=0;}
+  uint8_t packets[64];
+  uint32_t n;
+  while((n=tuh_midi_packet_read_n(index,packets,sizeof(packets)))){
+    for(uint32_t i=0;i+3<n;i+=4){
+      const uint8_t cin=packets[i]&0x0F;
+      const uint8_t count=cin==0x5?1:(cin==0x6?2:((cin==0x4||cin==0x7)?3:0));
+      for(uint8_t j=0;j<count;j++)feedByte(packets[i+1+j]);
     }
   }
 }
 void poll() {
   if(midiIndex==0xFF)return;
   if(txOffset<txLength && tuh_midi_mounted(midiIndex)){
-    uint32_t n=tuh_midi_stream_write(midiIndex,0,tx+txOffset,(uint32_t)(txLength-txOffset));
-    txOffset+=n;
-    if(txOffset==txLength){tuh_midi_write_flush(midiIndex);txLength=txOffset=0;}
+    uint8_t packet[4]={};
+    const size_t remaining=txLength-txOffset;
+    const uint8_t count=(uint8_t)(remaining>=3?3:remaining);
+    packet[0]=(uint8_t)(remaining>3?0x04:(0x04+count));
+    for(uint8_t i=0;i<count;i++)packet[i+1]=tx[txOffset+i];
+    if(tuh_midi_packet_write(midiIndex,packet)){
+      txOffset+=count;
+      tuh_midi_write_flush(midiIndex);
+      if(txOffset==txLength)txLength=txOffset=0;
+    }
   }
   if((phase==Phase::WaitHello || phase==Phase::WaitInfo) && (int32_t)(millis()-deadline)>=0){
     phase=Phase::NoResponse;
