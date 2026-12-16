@@ -1,6 +1,5 @@
 #include "usb_host.h"
 #include "fm1dock_session.h"
-#include "fm1dock_session.h"
 #include "../../../shared/protocol/fm1dock_sysex.h"
 #include <Arduino.h>
 #include <esp_private/periph_ctrl.h>
