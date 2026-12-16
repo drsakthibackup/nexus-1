@@ -176,7 +176,7 @@ void drawHub(){
  panel(10,251,105,23,PANEL2);
  label("REFRESH",36,258,1,ACCENT,PANEL2);
  panel(125,251,105,23,PANEL2);
- label("SD LIBRARY",135,258,1,WHITE,PANEL2);
+ label("SD CARD",150,258,1,WHITE,PANEL2);
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
