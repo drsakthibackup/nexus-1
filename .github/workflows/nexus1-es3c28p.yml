@@ -6,7 +6,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
+  group: "nexus1-${{ github.ref }}"
   cancel-in-progress: true
 
 on:
@@ -106,15 +106,19 @@ jobs:
           path: nexus1-es3c28p-hardware-test.zip
           if-no-files-found: error
 
+      - name: Stamp installer with the deployed build number
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: sed -i "s/__BUILD_NUMBER__/${GITHUB_RUN_NUMBER}/g" site/index.html
+
       - name: Upload GitHub Pages site
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
           # Unique per attempt: reruns cannot leave multiple "github-pages" artifacts.
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy installer website
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         id: deployment
         uses: actions/deploy-pages@v4
         with:
