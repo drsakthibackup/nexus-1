@@ -7,7 +7,7 @@ namespace nexus {
 namespace hub {
 namespace {
 
-constexpr size_t MAX_CATALOGUE_BYTES = 6 * 1024 * 1024;
+constexpr size_t MAX_CATALOGUE_BYTES = 4 * 1024 * 1024;
 constexpr size_t MAX_FIRMWARE_ENTRIES = 1024;
 
 bool isHexSha256(const String& value) {
@@ -26,7 +26,7 @@ String lastPathPart(const String& value) {
 }
 
 bool isFm1Product(const String& product) {
-  return product.startsWith("FM-1_") || product.equalsIgnoreCase("FM-1");
+  return product.startsWith("FM-1_") || product.equalsIgnoreCase("FM-1") || product.startsWith("ota-FM-1_");
 }
 
 bool readEntry(const String& key, JsonObjectConst object, FirmwareEntry& entry) {
