@@ -32,9 +32,7 @@ enum class Page:uint8_t { Home, Tests, SD, XY, Settings };
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
-uint8_t wifiSelectedBssid[6] = {};
-int32_t wifiSelectedChannel = 0;
-bool wifiHasSelectedBssid = false;
+bool wifiShowPassword = false;
 bool wifiUpper=false;
 uint8_t wifiKeyboardMode=0; // 0=letters, 1=numbers, 2=symbols
 bool wifiShowNetworks=true;
@@ -215,8 +213,13 @@ void drawSettings(){
  panel(10,83,220,25,PANEL2);
  label("NETWORK: "+wifiSsid.substring(0,23),15,91,1,WHITE,PANEL2);
  panel(10,112,220,25,wifiField==WifiField::Password?ACCENT:PANEL2);
- String masked="";for(size_t i=0;i<wifiPassword.length();i++)masked+="*";
- label("PASS: "+masked,15,120,1,WHITE,wifiField==WifiField::Password?BG:PANEL2);
+ String passwordDisplay = wifiShowPassword ? wifiPassword : "";
+ if (!wifiShowPassword) {
+  for(size_t i=0;i<wifiPassword.length();i++) passwordDisplay += "*";
+ }
+ if (passwordDisplay.length() > 22) passwordDisplay = passwordDisplay.substring(0,22);
+ label("PASS: "+passwordDisplay,15,120,1,WHITE,wifiField==WifiField::Password?BG:PANEL2);
+ label(wifiShowPassword?"HIDE":"SHOW",183,120,1,ACCENT,wifiField==WifiField::Password?BG:PANEL2);
  const char* letterRows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
  const char* numberRows[]={"1234567890","!@#$%^&*()","-_=+[]{};:"};
  const char* symbolRows[]={"!@#$%^&*()","-_=+[]{};:",".,/?<>~"};
@@ -265,20 +268,46 @@ void onTap(int x,int y){
  if(page==Page::Settings){
   if(wifiShowNetworks){
    if(y>=83&&y<110){
-    if(!wifiScanRunning){WiFi.scanDelete();wifiScanCount=-1;wifiScanRunning=true;WiFi.scanNetworks(true);}
+    if(!wifiScanRunning){
+     // Do not let a saved-network auto-join overlap a new scan.
+     if(wifiService.state()==nexus::hub::WifiState::Connecting){
+      wifiService.disconnect(false);
+     }
+     WiFi.mode(WIFI_STA);
+     WiFi.setAutoReconnect(false);
+     WiFi.scanDelete();
+     wifiScanCount=-1;
+     const int scanStart=WiFi.scanNetworks(true);
+     wifiScanRunning=(scanStart==WIFI_SCAN_RUNNING);
+     if(scanStart>=0) wifiScanCount=scanStart;
+     else if(scanStart==WIFI_SCAN_FAILED){wifiScanCount=0;wifiScanRunning=false;}
+     Serial.printf("[NEXUS][WiFi] scan requested result=%d\\n",scanStart);
+    }
     drawPage();return;
    }
    if(y>=113&&y<222&&wifiScanCount>0){
     int idx=(y-113)/27;
     if(idx>=0&&idx<min(wifiScanCount,4)){
-     wifiSsid=WiFi.SSID(idx);wifiPassword="";wifiSelectedChannel=WiFi.channel(idx);wifiHasSelectedBssid=false;const uint8_t* scannedBssid=WiFi.BSSID(idx);if(scannedBssid){memcpy(wifiSelectedBssid,scannedBssid,6);wifiHasSelectedBssid=true;}wifiField=WifiField::Password;wifiShowNetworks=false;drawPage();return;
+     wifiSsid=WiFi.SSID(idx);
+     wifiPassword="";
+     wifiShowPassword=false;
+     wifiField=WifiField::Password;
+     wifiShowNetworks=false;
+     Serial.printf("[NEXUS][WiFi] selected AP '%s' RSSI=%d dBm channel=%d auth=%d\\n",
+                   wifiSsid.c_str(),WiFi.RSSI(idx),WiFi.channel(idx),
+                   static_cast<int>(WiFi.encryptionType(idx)));
+     drawPage();return;
     }
    }
    if(y>=224&&y<251){wifiShowNetworks=false;wifiField=WifiField::SSID;drawPage();return;}
    return;
   }
   if(y>=83&&y<109){wifiShowNetworks=true;drawPage();return;}
-  if(y>=112&&y<138){wifiField=WifiField::Password;drawPage();return;}
+  if(y>=112&&y<138){
+   if(x>=178) wifiShowPassword=!wifiShowPassword;
+   else wifiField=WifiField::Password;
+   drawPage();return;
+  }
   if(y>=143&&y<224){
    const char* letterRows[]={"qwertyuiop","asdfghjkl","zxcvbnm"};
    const char* numberRows[]={"1234567890","!@#$%^&*()","-_=+[]{};:"};
@@ -305,7 +334,11 @@ void onTap(int x,int y){
    drawPage();return;
   }
   if(y>=253&&y<276){
-   if(x<145){wifiService.connect(wifiSsid,wifiPassword,wifiSelectedChannel,wifiHasSelectedBssid?wifiSelectedBssid:nullptr);}
+   if(x<145){
+    Serial.printf("[NEXUS][WiFi] connect button: SSID='%s' password_length=%u\\n",
+                  wifiSsid.c_str(),static_cast<unsigned>(wifiPassword.length()));
+    wifiService.connect(wifiSsid,wifiPassword);
+   }
    else{wifiShowNetworks=true;wifiScanCount=-1;}
    drawPage();return;
   }
