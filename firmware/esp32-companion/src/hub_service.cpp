@@ -102,11 +102,17 @@ bool FirmwareHubService::saveCache(const String& json, const String& etag) {
     return false;
   }
   if (hadOld) SD_MMC.remove(kBackupPath);
-  File tag = SD_MMC.open(kEtagPath, FILE_WRITE);
-  if (tag) {
-    tag.print(etag);
-    tag.flush();
-    tag.close();
+  // If the new ETag cannot be stored, discard any old validator. The next
+  // refresh will fetch the full catalogue instead of risking a stale 304.
+  if (SD_MMC.exists(kEtagPath)) SD_MMC.remove(kEtagPath);
+  if (!etag.isEmpty()) {
+    File tag = SD_MMC.open(kEtagPath, FILE_WRITE);
+    if (tag) {
+      const size_t tagWritten = tag.write(reinterpret_cast<const uint8_t*>(etag.c_str()), etag.length());
+      tag.flush();
+      tag.close();
+      if (tagWritten != etag.length()) SD_MMC.remove(kEtagPath);
+    }
   }
   return true;
 }
