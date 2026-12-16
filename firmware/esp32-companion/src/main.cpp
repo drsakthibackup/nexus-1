@@ -6,6 +6,7 @@
 #include "hub_wifi.h"
 #include "usb_host.h"
 #include "fm1dock_session.h"
+#include "hub_service.h"
 #include <WiFi.h>
 
 #ifndef TOUCH_SDA
@@ -30,7 +31,8 @@ constexpr uint16_t BG=0x0841, PANEL=0x10A2, PANEL2=0x18E3, ACCENT=0x07FF;
 constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
 nexus::hub::WifiService wifiService;
-enum class Page:uint8_t { Home, Tests, SD, XY, Settings };
+nexus::hub::FirmwareHubService firmwareHub;
+enum class Page:uint8_t { Home, Tests, SD, Hub, XY, Settings };
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
@@ -52,7 +54,7 @@ String sdMessage="Not checked";
 uint64_t sdTotal=0, sdUsed=0;
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::XY:return "XY TEST";case Page::Settings:return "BOARD INFO";}
+ switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::XY:return "XY TEST";case Page::Settings:return "BOARD INFO";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -68,13 +70,13 @@ void header(){
 }
 void nav(){
  tft.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
- const char* names[]={"HOME","TEST","SD","XY","WIFI"};
- const Page pages[]={Page::Home,Page::Tests,Page::SD,Page::XY,Page::Settings};
- for(int i=0;i<5;i++){
-  int x=i*48; bool a=page==pages[i];
-  if(a)tft.fillRoundRect(x+2,NAV_Y+4,44,34,5,PANEL2);
+ const char* names[]={"HOME","TEST","SD","HUB","XY","WIFI"};
+ const Page pages[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};
+ for(int i=0;i<6;i++){
+  int x=i*40; bool a=page==pages[i];
+  if(a)tft.fillRoundRect(x+1,NAV_Y+4,38,34,5,PANEL2);
   tft.setTextSize(1);tft.setTextColor(a?ACCENT:MUTED,a?PANEL2:TFT_BLACK);
-  tft.setCursor(x+(48-tft.textWidth(names[i]))/2,NAV_Y+17);tft.print(names[i]);
+  tft.setCursor(x+(40-tft.textWidth(names[i]))/2,NAV_Y+17);tft.print(names[i]);
  }
 }
 void rowStatus(int y,const char* name,bool ok,const String& detail){
@@ -110,6 +112,7 @@ void checkSD(){
  if(sdReady){
   sdTotal=SD_MMC.totalBytes();sdUsed=SD_MMC.usedBytes();
   sdMessage=String(SD_MMC.cardType()==CARD_NONE?"No card":"Card mounted");
+  firmwareHub.begin(sdReady);
  }else sdMessage="Mount failed / no card";
  Serial.printf("[NEXUS] SD: %s\n",sdMessage.c_str());
 }
@@ -140,6 +143,15 @@ void drawSD(){
  if(sdReady){label(String((double)sdTotal/1048576.0,1)+" MB total",20,205,1,WHITE);label(String((double)sdUsed/1048576.0,1)+" MB used",125,205,1,WHITE);}
  else label("No capacity data",20,211,1,MUTED);
  panel(10,244,220,26, PANEL2);label("Tap here to retry mount",45,252,1,ACCENT,PANEL2);
+}
+void drawHub(){
+ panel(10,50,220,38); label("FIRMWARE HUB",18,61,2,ACCENT);
+ panel(10,94,220,42); label(firmwareHub.status(),17,105,1,firmwareHub.state()==nexus::hub::HubState::Ready?GREEN:AMBER);
+ panel(10,143,220,31,PANEL2); label("ONLINE CATALOGUE",18,153,1,WHITE,PANEL2);
+ const uint16_t count=firmwareHub.entryCount(); label(String(count)+" VERIFIED ENTRIES",18,184,1,count?GREEN:MUTED);
+ panel(10,211,105,42,PANEL2); label("REFRESH",34,227,2,ACCENT,PANEL2);
+ panel(125,211,105,42,PANEL2); label("SD LIBRARY",135,227,1,WHITE,PANEL2);
+ label("Catalogue only - no flashing",18,261,1,MUTED,BG);
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
@@ -254,11 +266,11 @@ void drawSettings(){
 }
 void drawPage(){
  tft.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_Y){int i=x/48;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::XY,Page::Settings};if(i>=0&&i<5){page=p[i];if(page==Page::SD&&!sdTried)checkSD();drawPage();}return;}
+ if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdTried)checkSD();drawPage();}return;}
  if(page==Page::Home){
   if(y>=54&&y<=132){page=Page::Tests;drawPage();return;}
   if(y>=142&&y<=200&&x>=10&&x<=115){page=Page::XY;drawPage();return;}
@@ -271,6 +283,7 @@ void onTap(int x,int y){
   page=Page::SD;if(!sdTried)checkSD();drawPage();return;
  }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
+ if(page==Page::Hub&&y>=211&&y<255){if(x<120){firmwareHub.refresh(wifiService.connected());}else{page=Page::SD;}drawPage();return;}
  if(page==Page::Settings){
   if(wifiShowNetworks){
    if(y>=83&&y<110){
@@ -360,7 +373,7 @@ void setup(){
  tft.init();tft.setRotation(0);tft.fillScreen(TFT_BLACK);drawPage();
  Wire.beginTransmission(TOUCH_ADDR);touchBusSeen=(Wire.endTransmission()==0);
  Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
- Serial.println("[NEXUS] SD test is user-triggered from SD tab; no files are written.");
+ Serial.println("[NEXUS] SD mount is user-triggered; Hub caches catalogue only.");
  nexus::usb::begin();
 }
 void loop(){
@@ -376,6 +389,7 @@ void loop(){
  }
  if(page==Page::Tests && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
+ if(page==Page::Hub){ static String previousHubStatus=""; String currentHubStatus=firmwareHub.status(); if(currentHubStatus!=previousHubStatus){previousHubStatus=currentHubStatus;drawPage();} }
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Settings && currentWifiUiState!=lastWifiUiState){
   lastWifiUiState=currentWifiUiState;
