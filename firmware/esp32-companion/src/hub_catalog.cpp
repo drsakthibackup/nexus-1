@@ -102,7 +102,7 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
     return false;
   }
   if (json.length() > MAX_CATALOGUE_BYTES) {
-    error = "Catalogue exceeds the 6 MiB safety limit.";
+    error = "Catalogue exceeds the 4 MiB safety limit.";
     return false;
   }
 
