@@ -1,5 +1,6 @@
 #include "usb_host.h"
 #include "fm1dock_session.h"
+#include "fm1dock_session.h"
 #include "../../../shared/protocol/fm1dock_sysex.h"
 #include <Arduino.h>
 #include <esp_private/periph_ctrl.h>
@@ -103,14 +104,13 @@ void hostTask(void*) {
   }
   hostStarted = true;
   setState(State::HostReady);
-  for (;;) tuh_task_ext(1, false);
+  for (;;) { nexus::dock::poll(); tuh_task_ext(1, false); }
 }
 } // namespace
 
 void begin() { setState(State::Waiting); }
 
 void poll() {
-  nexus::dock::poll();
   if (hostStarted || currentState == State::Error || millis() < HOST_START_DELAY_MS) return;
   setState(State::Starting);
   // The S3 USB controller is shared with native USB CDC. FM1 Buddy releases CDC before host mode.
