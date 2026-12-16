@@ -5,7 +5,6 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-#include <esp_crt_bundle.h>
 
 namespace nexus {
 namespace hub {
@@ -130,7 +129,7 @@ void FirmwareHubService::fetchTask() {
   String etag;
   loadEtag(etag);
   WiFiClientSecure client;
-  client.setCACertBundle(esp_crt_bundle_attach);
+  client.useBuiltinCACertBundle();
   HTTPClient http;
   http.setConnectTimeout(12000);
   http.setTimeout(15000);
@@ -140,6 +139,8 @@ void FirmwareHubService::fetchTask() {
     return;
   }
   http.addHeader("Accept", "application/json");
+  const char* responseHeaders[] = {"ETag"};
+  http.collectHeaders(responseHeaders, 1);
   if (!etag.isEmpty()) http.addHeader("If-None-Match", etag);
   const int code = http.GET();
   if (code == HTTP_CODE_NOT_MODIFIED) {
