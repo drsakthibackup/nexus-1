@@ -13,6 +13,7 @@ constexpr char kCatalogueUrl[] = "https://mutant.cloud/catalog.json";
 constexpr char kCacheDir[] = "/NEXUS/HUB";
 constexpr char kCachePath[] = "/NEXUS/HUB/catalog.json";
 constexpr char kTempPath[] = "/NEXUS/HUB/catalog.tmp";
+constexpr char kBackupPath[] = "/NEXUS/HUB/catalog.bak";
 constexpr char kEtagPath[] = "/NEXUS/HUB/catalog.etag";
 constexpr size_t kMaxBytes = 512 * 1024;
 }
@@ -88,11 +89,19 @@ bool FirmwareHubService::saveCache(const String& json, const String& etag) {
     SD_MMC.remove(kTempPath);
     return false;
   }
-  if (SD_MMC.exists(kCachePath)) SD_MMC.remove(kCachePath);
-  if (!SD_MMC.rename(kTempPath, kCachePath)) {
+  // Preserve the last known-good cache until the new file is in place.
+  const bool hadOld = SD_MMC.exists(kCachePath);
+  if (SD_MMC.exists(kBackupPath)) SD_MMC.remove(kBackupPath);
+  if (hadOld && !SD_MMC.rename(kCachePath, kBackupPath)) {
     SD_MMC.remove(kTempPath);
     return false;
   }
+  if (!SD_MMC.rename(kTempPath, kCachePath)) {
+    if (hadOld) SD_MMC.rename(kBackupPath, kCachePath);
+    SD_MMC.remove(kTempPath);
+    return false;
+  }
+  if (hadOld) SD_MMC.remove(kBackupPath);
   File tag = SD_MMC.open(kEtagPath, FILE_WRITE);
   if (tag) {
     tag.print(etag);
@@ -176,11 +185,34 @@ void FirmwareHubService::fetchTask() {
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue exceeds size limit");
     return;
   }
-  String json = http.getString();
+  String json;
+  json.reserve(length > 0 ? static_cast<size_t>(length) + 1 : 4096);
+  WiFiClient* stream = http.getStreamPtr();
+  uint8_t chunk[512];
+  bool oversized = false;
+  uint32_t lastDataAt = millis();
+  while (http.connected() || (stream && stream->available())) {
+    if (!stream) break;
+    const int available = stream->available();
+    if (available > 0) {
+      const size_t want = static_cast<size_t>(min(available, static_cast<int>(sizeof(chunk))));
+      const size_t got = stream->readBytes(chunk, want);
+      if (json.length() + got > kMaxBytes) {
+        oversized = true;
+        break;
+      }
+      json.concat(reinterpret_cast<const char*>(chunk), got);
+      lastDataAt = millis();
+    } else {
+      if (millis() - lastDataAt > 15000) break;
+      vTaskDelay(pdMS_TO_TICKS(10));
+    }
+  }
   String newEtag = http.header("ETag");
   http.end();
-  if (json.isEmpty() || json.length() > kMaxBytes) {
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Empty or oversized catalogue response");
+  if (oversized || json.isEmpty() || (length >= 0 && json.length() != static_cast<size_t>(length))) {
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   oversized ? "Catalogue exceeds size limit" : "Incomplete catalogue response");
     return;
   }
   Catalogue parsed;
