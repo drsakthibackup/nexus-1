@@ -22,7 +22,7 @@
 #define CFG_TUH_MIDI 4
 
 #undef CFG_TUH_MIDI_STREAM_API
-#define CFG_TUH_MIDI_STREAM_API 0
+#define CFG_TUH_MIDI_STREAM_API 1
 
 // Reserve endpoint capacity for hub + MIDI class endpoints.
 #undef CFG_TUH_DWC2_ENDPOINT_MAX

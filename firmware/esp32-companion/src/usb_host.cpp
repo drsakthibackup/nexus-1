@@ -1,4 +1,7 @@
 #include "usb_host.h"
+#include "fm1dock_session.h"
+#include "fm1dock_session.h"
+#include "../../../shared/protocol/fm1dock_sysex.h"
 #include <Arduino.h>
 #include <esp_private/periph_ctrl.h>
 #include <esp_private/usb_phy.h>
@@ -71,6 +74,7 @@ void productStringDone(tuh_xfer_t* transfer) {
   }
   fm1Present[index] = containsFm1(name);
   setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
+  if (fm1Present[index]) nexus::dock::begin(index);
 }
 
 void restoreUsbPhy() {
@@ -100,7 +104,7 @@ void hostTask(void*) {
   }
   hostStarted = true;
   setState(State::HostReady);
-  for (;;) tuh_task_ext(1, false);
+  for (;;) { nexus::dock::poll(); tuh_task_ext(1, false); }
 }
 } // namespace
 
@@ -151,6 +155,7 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
 
 void onMidiUnmount(uint8_t index) {
   if (index >= CFG_TUH_MIDI) return;
+  nexus::dock::end(index);
   midiPresent[index] = false;
   fm1Present[index] = false;
   updateMidiState();
@@ -171,8 +176,8 @@ void tuh_midi_umount_cb(uint8_t index) { nexus::usb::onMidiUnmount(index); }
 void tuh_midi_rx_cb(uint8_t index, uint32_t) {
   if (index >= CFG_TUH_MIDI) return;
   uint8_t packets[64];
-  while (tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
-    // Detection-only build: drain input without sending MIDI or SysEx commands.
+  while (uint32_t n = tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
+    nexus::dock::onMidiPackets(index, packets, n);
   }
 }
 }

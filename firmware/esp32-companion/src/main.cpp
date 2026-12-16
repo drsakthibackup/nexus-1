@@ -5,6 +5,7 @@
 #include <TFT_eSPI.h>
 #include "hub_wifi.h"
 #include "usb_host.h"
+#include "fm1dock_session.h"
 #include <WiFi.h>
 
 #ifndef TOUCH_SDA
@@ -127,7 +128,10 @@ void drawTests(){
  rowStatus(105,"LCD / BACKLIGHT",true,"Screen is drawing this page");
  rowStatus(147,"FT6336 TOUCH",touchBusSeen,"I2C 0x38 / reads "+String(touchReads));
  rowStatus(189,"MICRO SD",sdTried&&sdReady,sdTried?sdMessage:"Tap SD page to test");
- rowStatus(231,"FM1 USB / MIDI",nexus::usb::fm1Connected(),String(nexus::usb::statusText())+" "+nexus::usb::deviceName());
+ rowStatus(231,"FM1 DOCK / READ-ONLY",nexus::dock::helloValid(),
+    nexus::dock::helloValid()
+      ? "HELLO OK P"+String(nexus::dock::protocolVersion())+" ABI"+String(nexus::dock::abiVersion())+" MOD"+String(nexus::dock::moduleCount())
+      : String(nexus::dock::statusText()));
 }
 void drawSD(){
  panel(10,54,220,48);label("MICRO SD DIAGNOSTIC",18,69,2,WHITE);
@@ -362,12 +366,15 @@ void setup(){
 void loop(){
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
  static nexus::usb::State lastUsbUiState = nexus::usb::State::Waiting;
+ static String lastDockUiStatus = "";
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
+ const String currentDockUiStatus = String(nexus::dock::statusText()) + String(nexus::dock::helloValid() ? nexus::dock::moduleCount() : 0);
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
   if(page==Page::Home || page==Page::Tests) drawPage();
  }
+ if(page==Page::Tests && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Settings && currentWifiUiState!=lastWifiUiState){

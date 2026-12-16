@@ -16,7 +16,8 @@ namespace nexus1::fm1dock {
 constexpr uint8_t kSysexStart = 0xF0;
 constexpr uint8_t kSysexEnd = 0xF7;
 constexpr uint8_t kManufacturer[3] = {0x7D, 0x48, 0x42};
-constexpr size_t kMaxPayload = 272u * 1024u;
+// SysEx frames are deliberately bounded; larger firmware images are chunked.
+constexpr size_t kMaxPayload = 1024u;
 constexpr size_t kMaxPacked = ((kMaxPayload + 4u) * 8u + 6u) / 7u;
 
 struct Message {
