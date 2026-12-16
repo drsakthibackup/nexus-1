@@ -22,6 +22,7 @@ class FirmwareHubService {
   static void taskEntry(void* arg);
   void fetchTask();
   bool loadCacheLocked();
+  void setStateStatus(HubState state, const String& status);
   bool saveCache(const String& json, const String& etag);
   bool loadEtag(String& etag) const;
 
