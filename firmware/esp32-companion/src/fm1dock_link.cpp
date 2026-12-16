@@ -60,11 +60,11 @@ bool handleFrame(const uint8_t* f,size_t n) {
   size_t payloadN=rawN-4;
   uint32_t got=(uint32_t)raw[payloadN]|((uint32_t)raw[payloadN+1]<<8)|((uint32_t)raw[payloadN+2]<<16)|((uint32_t)raw[payloadN+3]<<24);
   if(crc32(raw,payloadN)!=got)return false;
-  if(phase==Phase::WaitHello && cmd==(uint8_t)(CMD_HELLO|0x40) && payloadN>=68 && raw[0]==0){
+  if(phase==Phase::WaitHello && (cmd==CMD_HELLO || cmd==(uint8_t)(CMD_HELLO|0x40)) && payloadN>=68 && raw[0]==0){
     sendNext(CMD_INFO,"FM1 replied; reading device info");
     return true;
   }
-  if(phase==Phase::WaitInfo && cmd==(uint8_t)(CMD_INFO|0x40) && payloadN>=96 && raw[0]==0 && raw[1]>=1){
+  if(phase==Phase::WaitInfo && (cmd==CMD_INFO || cmd==(uint8_t)(CMD_INFO|0x40)) && payloadN>=96 && raw[0]==0 && raw[1]>=1){
     size_t k=0;for(size_t i=44;i<60 && raw[i] && k<sizeof(version)-1;i++)version[k++]=(char)raw[i];version[k]=0;
     if(!k)strlcpy(version,"unknown",sizeof(version));
     phase=Phase::Ready;snprintf(status,sizeof(status),"FM1 DOCK READY");
@@ -76,7 +76,11 @@ bool handleFrame(const uint8_t* f,size_t n) {
 
 void onMidiMount(uint8_t index) {
   midiIndex=index;rxLength=0;version[0]=0;
-  sendNext(CMD_HELLO,"Checking FM1 protocol...");
+}
+void onDeviceIdentified(uint8_t index, bool isFm1) {
+  if(index!=midiIndex)return;
+  if(isFm1) sendNext(CMD_HELLO,"Checking FM1 protocol...");
+  else { phase=Phase::NoResponse;strlcpy(status,"Other MIDI device",sizeof(status)); }
 }
 void onMidiUnmount(uint8_t index) {
   if(index!=midiIndex)return;
@@ -106,7 +110,8 @@ void poll() {
     uint8_t packet[4]={};
     const size_t remaining=txLength-txOffset;
     const uint8_t count=(uint8_t)(remaining>=3?3:remaining);
-    packet[0]=(uint8_t)(remaining>3?0x04:(0x04+count));
+    const bool finalPacket = tx[txOffset+count-1] == 0xF7;
+    packet[0]=(uint8_t)(finalPacket?(0x04+count):0x04);
     for(uint8_t i=0;i<count;i++)packet[i+1]=tx[txOffset+i];
     if(tuh_midi_packet_write(midiIndex,packet)){
       txOffset+=count;
