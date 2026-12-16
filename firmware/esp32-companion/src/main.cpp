@@ -58,6 +58,10 @@ bool hubShowSd=true;
 std::vector<String> sdFirmwareFiles;
 nexus::hub::FirmwareEntry selectedHubEntry;
 String selectedSdFirmwarePath;
+String selectedSdFirmwareProduct;
+uint32_t selectedSdFirmwareSize=0;
+bool selectedSdFirmwareValid=false;
+bool sdDeleteArmed=false;
 bool sdFirmwareFolderFound=false;
 void scanSdFirmwareFolder(const String& folder,uint8_t depth){
  if(depth>6)return;
@@ -79,6 +83,32 @@ void scanSdFirmwareFolder(const String& folder,uint8_t depth){
  }
  dir.close();
 }
+
+bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
+ File file=SD_MMC.open(path,FILE_READ);
+ if(!file)return false;
+ fileSize=static_cast<uint32_t>(file.size());
+ constexpr size_t BLOCK=0x30, KEEP=0x2F, BASE_BLOCKS=20, MAX_BLOCKS=64;
+ uint8_t head[MAX_BLOCKS*BLOCK];
+ const size_t need=min(static_cast<size_t>(fileSize),sizeof(head));
+ const size_t got=file.read(head,need);
+ file.close();
+ if(got<BASE_BLOCKS*BLOCK)return false;
+ auto marker=[&](uint32_t k)->int{return (k+1)*BLOCK<=got?head[k*BLOCK+KEEP]:-1;};
+ auto idChar=[](uint8_t m,uint32_t i)->bool{uint8_t ch=static_cast<uint8_t>(m-i-1);return ch>=0x20&&ch<0x7F;};
+ uint32_t ids=BASE_BLOCKS;
+ for(int m;ids<MAX_BLOCKS&&(m=marker(ids))>=0&&m!=0x7D&&idChar(static_cast<uint8_t>(m),ids);)ids++;
+ if(ids>BASE_BLOCKS&&marker(ids)!=0x7D)ids=BASE_BLOCKS;
+ product="";
+ for(uint32_t i=0;i<ids;i++){
+  const uint8_t m=head[i*BLOCK+KEEP];
+  if(m==0x7D)continue;
+  if(!idChar(m,i))return false;
+  product+=static_cast<char>(static_cast<uint8_t>(m-i-1));
+ }
+ return !product.isEmpty();
+}
+
 void scanSdFirmwareFiles(){
  sdFirmwareFiles.clear();sdFirmwareFolderFound=false;
  if(!sdReady)return;
@@ -214,29 +244,43 @@ void drawHubDetail(){
  String title=selectedSdFirmwarePath.length()?selectedSdFirmwarePath.substring(selectedSdFirmwarePath.lastIndexOf('/')+1):selectedHubEntry.name;
  if(title.length()>25)title=title.substring(0,25);
  label(title,16,62,1,ACCENT);
- int y=98;
+ int y=96;
  auto info=[&](const String& key,const String& value){
-  if(value.isEmpty()||y>218)return;
-  panel(10,y,220,23,PANEL2);
+  if(value.isEmpty()||y>214)return;
+  panel(10,y,220,21,PANEL2);
   String line=key+": "+value;
-  if(line.length()>35)line=line.substring(0,35);
-  label(line,16,y+7,1,WHITE,PANEL2);
-  y+=26;
+  if(line.length()>34)line=line.substring(0,34);
+  label(line,16,y+6,1,WHITE,PANEL2);
+  y+=23;
  };
  if(selectedSdFirmwarePath.length()){
   info("SOURCE","SD CARD");
-  info("FILE",selectedSdFirmwarePath);
-  info("TYPE","LOCAL .FWSC PACKAGE");
-  info("STATUS","FILE FOUND ON SD");
+  info("FILE SIZE",String(selectedSdFirmwareSize)+" bytes");
+  info("DEVICE ID",selectedSdFirmwareProduct);
+  info("PACKAGE",selectedSdFirmwareValid?"FM1 PACKAGE HEADER OK":"UNRECOGNISED / INVALID");
+  info("LOCATION",selectedSdFirmwarePath);
  }else{
-  info("SOURCE","ONLINE HUB");
   info("AUTHOR",selectedHubEntry.author);
   info("VERSION",selectedHubEntry.version);
-  info("PRODUCT",selectedHubEntry.product);
+  info("RELEASE",selectedHubEntry.date);
+  info("DEVICE",selectedHubEntry.product);
   info("SIZE",String(selectedHubEntry.size)+" bytes");
+  info("SHA256",selectedHubEntry.sha256.substring(0,16)+"...");
  }
- panel(10,252,220,20,PANEL2);
- label("BACK TO FIRMWARE LIST",48,258,1,ACCENT,PANEL2);
+ if(!selectedSdFirmwarePath.length()&&!selectedHubEntry.description.isEmpty()){
+  String d=selectedHubEntry.description;
+  if(d.length()>62)d=d.substring(0,62)+"...";
+  label(d,16,218,1,MUTED,BG);
+ }
+ panel(10,250,68,22,PANEL2);label("BACK",29,257,1,ACCENT,PANEL2);
+ if(selectedSdFirmwarePath.length()){
+  panel(86,250,144,22,sdDeleteArmed?AMBER:PANEL2);
+  label(sdDeleteArmed?"TAP TO CONFIRM":"DELETE FROM SD",sdDeleteArmed?99:101,257,1,sdDeleteArmed?TFT_BLACK:WHITE,sdDeleteArmed?AMBER:PANEL2);
+  panel(10,224,220,20,PANEL);
+  label("FLASH: DOCK INSTALL NOT VERIFIED YET",22,230,1,AMBER,PANEL);
+ }else{
+  panel(86,250,144,22,PANEL2);label("DOWNLOAD TO SD",99,257,1,WHITE,PANEL2);
+ }
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
@@ -386,7 +430,13 @@ void onTap(int x,int y){
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
    if(index<count){
     selectedSdFirmwarePath="";
-    if(hubShowSd) selectedSdFirmwarePath=sdFirmwareFiles[index];
+    if(hubShowSd){
+     selectedSdFirmwarePath=sdFirmwareFiles[index];
+     selectedSdFirmwareProduct="";
+     selectedSdFirmwareSize=0;
+     selectedSdFirmwareValid=readSdPackageHeader(selectedSdFirmwarePath,selectedSdFirmwareProduct,selectedSdFirmwareSize);
+     sdDeleteArmed=false;
+    }
     else if(!firmwareHub.entryAt(index,selectedHubEntry)) return;
     page=Page::HubDetail;drawPage();return;
    }
@@ -402,7 +452,17 @@ void onTap(int x,int y){
    drawPage();return;
   }
  }
- if(page==Page::HubDetail&&y>=248&&y<276){page=Page::Hub;drawPage();return;}
+ if(page==Page::HubDetail){
+  if(y>=248&&y<276&&x<82){page=Page::Hub;sdDeleteArmed=false;drawPage();return;}
+  if(selectedSdFirmwarePath.length()&&y>=248&&y<276&&x>=86){
+   if(!sdDeleteArmed){sdDeleteArmed=true;drawPage();return;}
+   if(SD_MMC.remove(selectedSdFirmwarePath)){
+    selectedSdFirmwarePath="";sdDeleteArmed=false;scanSdFirmwareFiles();page=Page::Hub;
+    Serial.println("[NEXUS][Hub] SD firmware deleted");
+   }else{sdDeleteArmed=false;Serial.println("[NEXUS][Hub] SD firmware delete failed");}
+   drawPage();return;
+  }
+ }
  if(page==Page::Settings){
   if(y>=108&&y<157){page=Page::Wifi;drawPage();return;}
   if(y>=166&&y<214){drawPage();return;}
