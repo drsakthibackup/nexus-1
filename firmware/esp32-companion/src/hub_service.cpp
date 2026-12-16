@@ -15,7 +15,7 @@ constexpr char kCachePath[] = "/NEXUS/HUB/catalog.json";
 constexpr char kTempPath[] = "/NEXUS/HUB/catalog.tmp";
 constexpr char kBackupPath[] = "/NEXUS/HUB/catalog.bak";
 constexpr char kEtagPath[] = "/NEXUS/HUB/catalog.etag";
-constexpr size_t kMaxBytes = 512 * 1024;
+constexpr size_t kMaxBytes = 4 * 1024 * 1024;
 }
 
 void FirmwareHubService::setStateStatus(HubState state, const String& status) {
