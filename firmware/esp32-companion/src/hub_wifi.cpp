@@ -12,19 +12,47 @@ constexpr char PASSWORD_KEY[] = "password";
 constexpr uint32_t STATE_POLL_MS = 100;
 constexpr uint32_t CONNECT_TIMEOUT_MS = 15000;
 volatile uint16_t lastDisconnectReason = 0;
-volatile uint16_t lastWifiEvent = 0;
+volatile uint16_t lastWifiStaEvent = 0;
 volatile int lastWifiStatus = static_cast<int>(WL_IDLE_STATUS);
 
 void onWiFiEvent(arduino_event_id_t event, arduino_event_info_t info) {
-  lastWifiEvent = static_cast<uint16_t>(event);
+  // Ignore scan and other non-station events in the connection diagnostic.
+  if (event >= ARDUINO_EVENT_WIFI_STA_START &&
+      event <= ARDUINO_EVENT_WIFI_STA_LOST_IP) {
+    lastWifiStaEvent = static_cast<uint16_t>(event);
+  }
   if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
     lastDisconnectReason = info.wifi_sta_disconnected.reason;
-    Serial.printf("[NEXUS][WiFi][EVENT] id=%u DISCONNECTED reason=%u\\n",
+    Serial.printf("[NEXUS][WiFi][EVENT] STA_DISCONNECTED id=%u reason=%u\n",
                   static_cast<unsigned>(event),
                   static_cast<unsigned>(lastDisconnectReason));
-  } else {
-    Serial.printf("[NEXUS][WiFi][EVENT] id=%u\\n",
+  } else if (event == ARDUINO_EVENT_WIFI_STA_CONNECTED) {
+    Serial.printf("[NEXUS][WiFi][EVENT] STA_CONNECTED id=%u\n",
                   static_cast<unsigned>(event));
+  } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    Serial.printf("[NEXUS][WiFi][EVENT] STA_GOT_IP id=%u\n",
+                  static_cast<unsigned>(event));
+  } else if (event == ARDUINO_EVENT_WIFI_STA_START) {
+    Serial.printf("[NEXUS][WiFi][EVENT] STA_START id=%u\n",
+                  static_cast<unsigned>(event));
+  } else if (event == ARDUINO_EVENT_WIFI_STA_STOP) {
+    Serial.printf("[NEXUS][WiFi][EVENT] STA_STOP id=%u\n",
+                  static_cast<unsigned>(event));
+  } else if (event == ARDUINO_EVENT_WIFI_SCAN_DONE) {
+    Serial.printf("[NEXUS][WiFi][EVENT] SCAN_DONE id=%u\n",
+                  static_cast<unsigned>(event));
+  }
+}
+
+String describeStationEvent(uint16_t event) {
+  switch (event) {
+    case ARDUINO_EVENT_WIFI_STA_START: return "STA_START";
+    case ARDUINO_EVENT_WIFI_STA_STOP: return "STA_STOP";
+    case ARDUINO_EVENT_WIFI_STA_CONNECTED: return "STA_CONNECTED";
+    case ARDUINO_EVENT_WIFI_STA_DISCONNECTED: return "STA_DISCONNECTED";
+    case ARDUINO_EVENT_WIFI_STA_GOT_IP: return "STA_GOT_IP";
+    case ARDUINO_EVENT_WIFI_STA_LOST_IP: return "STA_LOST_IP";
+    default: return "NO STA EVENT";
   }
 }
 
@@ -140,10 +168,10 @@ void WifiService::poll() {
   const wl_status_t status = WiFi.status();
   if (static_cast<int>(status) != lastWifiStatus) {
     lastWifiStatus = static_cast<int>(status);
-    Serial.printf("[NEXUS][WiFi][STATUS] status=%d elapsed=%lu ms event=%u reason=%u\\n",
+    Serial.printf("[NEXUS][WiFi][STATUS] status=%d elapsed=%lu ms station_event=%u reason=%u\n",
                   static_cast<int>(status),
                   static_cast<unsigned long>(now - connectStartedAt_),
-                  static_cast<unsigned>(lastWifiEvent),
+                  static_cast<unsigned>(lastWifiStaEvent),
                   static_cast<unsigned>(lastDisconnectReason));
   }
   if (status == WL_CONNECTED) {
@@ -189,7 +217,7 @@ String WifiService::failureReason() const {
   if (state_ != WifiState::Failed) return "";
   return describeDisconnect(disconnectReason_) +
          " (reason=" + String(disconnectReason_) +
-         ", event=" + String(lastWifiEvent) +
+         ", station_event=" + describeStationEvent(lastWifiStaEvent) +
          ", status=" + String(WiFi.status()) + ")";
 }
 int8_t WifiService::rssi() const {
