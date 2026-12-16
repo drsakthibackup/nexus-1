@@ -52,6 +52,7 @@ uint8_t touchId=0;
 uint32_t touchReads=0;
 String sdMessage="Not checked";
 uint64_t sdTotal=0, sdUsed=0;
+uint16_t hubScrollIndex=0;
 
 const char* pageName(Page p) {
  switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::XY:return "XY TEST";case Page::Settings:return "BOARD INFO";}
@@ -145,13 +146,37 @@ void drawSD(){
  panel(10,244,220,26, PANEL2);label("Tap here to retry mount",45,252,1,ACCENT,PANEL2);
 }
 void drawHub(){
- panel(10,50,220,38); label("FIRMWARE HUB",18,61,2,ACCENT);
- panel(10,94,220,42); label(firmwareHub.status(),17,105,1,firmwareHub.state()==nexus::hub::HubState::Ready?GREEN:AMBER);
- panel(10,143,220,31,PANEL2); label("ONLINE CATALOGUE",18,153,1,WHITE,PANEL2);
- const uint16_t count=firmwareHub.entryCount(); label(String(count)+" VERIFIED ENTRIES",18,184,1,count?GREEN:MUTED);
- panel(10,211,105,42,PANEL2); label("REFRESH",34,227,2,ACCENT,PANEL2);
- panel(125,211,105,42,PANEL2); label("SD LIBRARY",135,227,1,WHITE,PANEL2);
- label("Catalogue only - no flashing",18,261,1,MUTED,BG);
+ panel(10,50,220,36); label("FIRMWARE HUB",18,61,2,ACCENT);
+ panel(10,91,220,34);
+ String status=firmwareHub.status();
+ if(status.length()>34) status=status.substring(0,34);
+ label(status,16,103,1,firmwareHub.state()==nexus::hub::HubState::Ready?GREEN:AMBER);
+ const uint16_t count=firmwareHub.entryCount();
+ label("CATALOGUE  "+String(count)+" ENTRIES",16,132,1,MUTED,BG);
+ for(uint8_t row=0;row<3;row++){
+  const uint16_t index=hubScrollIndex+row;
+  const int y=146+row*25;
+  panel(10,y,220,22,PANEL2);
+  nexus::hub::FirmwareEntry entry;
+  if(firmwareHub.entryAt(index,entry)){
+   String title=entry.name;
+   if(!entry.version.isEmpty()) title+="  "+entry.version;
+   if(entry.beta) title+=" BETA";
+   if(entry.stock) title+=" STOCK";
+   if(title.length()>34) title=title.substring(0,34);
+   label(title,16,y+7,1,WHITE,PANEL2);
+  }else{
+   label(count?"--":"No catalogue loaded",16,y+7,1,MUTED,PANEL2);
+  }
+ }
+ panel(10,224,105,22,PANEL);
+ label("PREV",47,230,1,hubScrollIndex?ACCENT:MUTED,PANEL);
+ panel(125,224,105,22,PANEL);
+ label("NEXT",162,230,1,hubScrollIndex+3<count?ACCENT:MUTED,PANEL);
+ panel(10,251,105,23,PANEL2);
+ label("REFRESH",36,258,1,ACCENT,PANEL2);
+ panel(125,251,105,23,PANEL2);
+ label("SD LIBRARY",135,258,1,WHITE,PANEL2);
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
@@ -283,7 +308,19 @@ void onTap(int x,int y){
   page=Page::SD;if(!sdTried)checkSD();drawPage();return;
  }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
- if(page==Page::Hub&&y>=211&&y<255){if(x<120){firmwareHub.refresh(wifiService.connected());}else{page=Page::SD;}drawPage();return;}
+ if(page==Page::Hub){
+  if(y>=224&&y<248){
+   const uint16_t count=firmwareHub.entryCount();
+   if(x<120){if(hubScrollIndex>0)hubScrollIndex--;}
+   else if(hubScrollIndex+3<count)hubScrollIndex++;
+   drawPage();return;
+  }
+  if(y>=251&&y<276){
+   if(x<120){firmwareHub.refresh(wifiService.connected());}
+   else{page=Page::SD;}
+   drawPage();return;
+  }
+ }
  if(page==Page::Settings){
   if(wifiShowNetworks){
    if(y>=83&&y<110){
