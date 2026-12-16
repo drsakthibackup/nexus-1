@@ -32,7 +32,7 @@ constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
-enum class Page:uint8_t { Home, Tests, SD, Hub, XY, Settings };
+enum class Page:uint8_t { Home, Tests, SD, Hub, XY, Settings, Wifi };
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
@@ -55,7 +55,7 @@ uint64_t sdTotal=0, sdUsed=0;
 uint16_t hubScrollIndex=0;
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::XY:return "XY TEST";case Page::Settings:return "BOARD INFO";}
+ switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -71,7 +71,7 @@ void header(){
 }
 void nav(){
  tft.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
- const char* names[]={"HOME","TEST","SD","HUB","XY","WIFI"};
+ const char* names[]={"HOME","TEST","SD","HUB","XY","SET"};
  const Page pages[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};
  for(int i=0;i<6;i++){
   int x=i*40; bool a=page==pages[i];
@@ -224,6 +224,17 @@ void drawWifiKey(const String& key,int x,int y,int w){
  tft.setCursor(x+(w-tft.textWidth(key))/2,y+8);tft.print(key);
 }
 void drawSettings(){
+ panel(10,54,220,42); label("DEVICE SETTINGS",18,68,2,ACCENT);
+ panel(10,108,220,48,PANEL2);
+ label("WI-FI & NETWORK",20,119,2,WHITE,PANEL2);
+ label(wifiStateText(),20,140,1,wifiService.connected()?GREEN:AMBER,PANEL2);
+ panel(10,166,220,48,PANEL2);
+ label("DISPLAY & ORIENTATION",20,177,1,WHITE,PANEL2);
+ label("PORTRAIT  |  AUTO LAYOUT PLANNED",20,195,1,MUTED,PANEL2);
+ panel(10,224,220,42,PANEL);
+ label("SYSTEM INFORMATION",20,239,1,WHITE,PANEL);
+}
+void drawWifi(){
  panel(10,50,220,29);
  label(wifiStateText(),16,60,1,wifiService.connected()?GREEN:AMBER);
  if(wifiShowNetworks){
@@ -291,7 +302,7 @@ void drawSettings(){
 }
 void drawPage(){
  tft.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -300,7 +311,7 @@ void onTap(int x,int y){
   if(y>=54&&y<=132){page=Page::Tests;drawPage();return;}
   if(y>=142&&y<=200&&x>=10&&x<=115){page=Page::XY;drawPage();return;}
   if(y>=142&&y<=200&&x>115&&x<=230){page=Page::SD;if(!sdTried)checkSD();drawPage();return;}
-  if(y>=211&&y<=265){page=Page::Settings;drawPage();return;}
+  if(y>=211&&y<=265){page=Page::Wifi;drawPage();return;}
  }
  if(page==Page::Tests&&y>=105&&y<=225){
   if(y<145){page=Page::Settings;drawPage();return;}
@@ -322,6 +333,11 @@ void onTap(int x,int y){
   }
  }
  if(page==Page::Settings){
+  if(y>=108&&y<157){page=Page::Wifi;drawPage();return;}
+  if(y>=166&&y<214){drawPage();return;}
+  if(y>=224&&y<270){drawPage();return;}
+ }
+ if(page==Page::Wifi){
   if(wifiShowNetworks){
    if(y>=83&&y<110){
     if(!wifiScanRunning){
@@ -428,13 +444,13 @@ void loop(){
  wifiService.poll();
  if(page==Page::Hub){ static String previousHubStatus=""; String currentHubStatus=firmwareHub.status(); if(currentHubStatus!=previousHubStatus){previousHubStatus=currentHubStatus;drawPage();} }
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
- if(page==Page::Settings && currentWifiUiState!=lastWifiUiState){
+ if(page==Page::Wifi && currentWifiUiState!=lastWifiUiState){
   lastWifiUiState=currentWifiUiState;
   drawPage();
  }
  if(wifiScanRunning){
   const int result=WiFi.scanComplete();
-  if(result>=0){wifiScanCount=result;wifiScanRunning=false;if(page==Page::Settings)drawPage();}
+  if(result>=0){wifiScanCount=result;wifiScanRunning=false;if(page==Page::Wifi)drawPage();}
   else if(result==WIFI_SCAN_FAILED){wifiScanCount=0;wifiScanRunning=false;if(page==Page::Settings)drawPage();}
  }
  int x=0,y=0;bool down=false;
