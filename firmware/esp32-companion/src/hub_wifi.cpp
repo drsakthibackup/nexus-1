@@ -126,8 +126,10 @@ bool WifiService::connect(const String& ssid, const String& password, int32_t ch
   pendingPassword_ = password;
   disconnectReason_ = 0;
   lastDisconnectReason = 0;
+  failureStationEvent_ = 0;
+  failureStatus_ = static_cast<int>(WL_IDLE_STATUS);
 
-  // Keep the UI loop running while the ESP32 Wi-Fi driver associates.
+  // Keep the UI loop responsive while the ESP32 Wi-Fi driver associates.
   // poll() owns success, timeout, and failure transitions.
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
@@ -135,7 +137,7 @@ bool WifiService::connect(const String& ssid, const String& password, int32_t ch
   lastStateCheck_ = connectStartedAt_;
   state_ = WifiState::Connecting;
   const wl_status_t beginStatus = WiFi.begin(ssid.c_str(), password.c_str());
-  Serial.printf("[NEXUS][WiFi] async join requested for '%s' (begin=%d, password length=%u)\\n",
+  Serial.printf("[NEXUS][WiFi] join requested for '%s' (begin=%d, password length=%u)\n",
                 ssid.c_str(), static_cast<int>(beginStatus),
                 static_cast<unsigned>(password.length()));
   return true;
@@ -196,8 +198,13 @@ void WifiService::poll() {
       now - connectStartedAt_ >= CONNECT_TIMEOUT_MS) {
     // Snapshot the radio's reason before cleanup can emit a local disconnect event.
     disconnectReason_ = lastDisconnectReason;
-    Serial.printf("[NEXUS][WiFi] join failed: status=%d reason=%u (%s)\n",
-                  static_cast<int>(status), disconnectReason_,
+    failureStationEvent_ = lastWifiStaEvent;
+    failureStatus_ = static_cast<int>(status);
+    Serial.printf("[NEXUS][WiFi] join failed: status=%d station_event=%s(%u) reason=%u (%s)\n",
+                  failureStatus_,
+                  describeStationEvent(failureStationEvent_).c_str(),
+                  static_cast<unsigned>(failureStationEvent_),
+                  disconnectReason_,
                   describeDisconnect(disconnectReason_).c_str());
     WiFi.setAutoReconnect(false);
     WiFi.disconnect(true, false);
@@ -217,8 +224,8 @@ String WifiService::failureReason() const {
   if (state_ != WifiState::Failed) return "";
   return describeDisconnect(disconnectReason_) +
          " (reason=" + String(disconnectReason_) +
-         ", station_event=" + describeStationEvent(lastWifiStaEvent) +
-         ", status=" + String(WiFi.status()) + ")";
+         ", station_event=" + describeStationEvent(failureStationEvent_) +
+         ", status=" + String(failureStatus_) + ")";
 }
 int8_t WifiService::rssi() const {
   return connected() ? static_cast<int8_t>(WiFi.RSSI()) : 0;
