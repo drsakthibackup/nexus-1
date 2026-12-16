@@ -366,12 +366,15 @@ void setup(){
 void loop(){
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
  static nexus::usb::State lastUsbUiState = nexus::usb::State::Waiting;
+ static String lastDockUiStatus = "";
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
+ const String currentDockUiStatus = String(nexus::dock::statusText()) + String(nexus::dock::helloValid() ? nexus::dock::moduleCount() : 0);
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
   if(page==Page::Home || page==Page::Tests) drawPage();
  }
+ if(page==Page::Tests && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Settings && currentWifiUiState!=lastWifiUiState){
