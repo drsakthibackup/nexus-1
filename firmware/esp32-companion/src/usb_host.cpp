@@ -1,4 +1,5 @@
 #include "usb_host.h"
+#include "fm1dock_link.h"
 #include <Arduino.h>
 #include <esp_private/periph_ctrl.h>
 #include <esp_private/usb_phy.h>
@@ -100,7 +101,7 @@ void hostTask(void*) {
   }
   hostStarted = true;
   setState(State::HostReady);
-  for (;;) tuh_task_ext(1, false);
+  for (;;) { tuh_task_ext(1, false); nexus::fm1dock::poll(); }
 }
 } // namespace
 
@@ -140,6 +141,7 @@ void onUsbDeviceMount() {
 
 void onMidiMount(uint8_t index, uint8_t deviceAddress) {
   if (index >= CFG_TUH_MIDI) return;
+  nexus::fm1dock::onMidiMount(index);
   midiPresent[index] = true;
   fm1Present[index] = false;
   setState(State::MidiFound, "USB MIDI");
@@ -151,6 +153,7 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
 
 void onMidiUnmount(uint8_t index) {
   if (index >= CFG_TUH_MIDI) return;
+  nexus::fm1dock::onMidiUnmount(index);
   midiPresent[index] = false;
   fm1Present[index] = false;
   updateMidiState();
@@ -168,11 +171,5 @@ void tuh_midi_mount_cb(uint8_t index, const tuh_midi_mount_cb_t* mount) {
   if (mount) nexus::usb::onMidiMount(index, mount->daddr);
 }
 void tuh_midi_umount_cb(uint8_t index) { nexus::usb::onMidiUnmount(index); }
-void tuh_midi_rx_cb(uint8_t index, uint32_t) {
-  if (index >= CFG_TUH_MIDI) return;
-  uint8_t packets[64];
-  while (tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
-    // Detection-only build: drain input without sending MIDI or SysEx commands.
-  }
-}
+void tuh_midi_rx_cb(uint8_t index, uint32_t) { nexus::fm1dock::onMidiRx(index); }
 }
