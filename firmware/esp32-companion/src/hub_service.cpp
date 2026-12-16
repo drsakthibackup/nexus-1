@@ -42,24 +42,59 @@ void FirmwareHubService::begin(bool sdReady) {
 
 bool FirmwareHubService::loadCacheLocked() {
   if (!sdReady_) return false;
-  File file = SD_MMC.open(kCachePath, FILE_READ);
-  if (!file) return false;
-  const size_t size = file.size();
-  if (!size || size > kMaxBytes) {
-    file.close();
-    status_ = "Cached catalogue has invalid size";
-    return false;
+
+  // A power loss can occur after the previous cache is renamed to .bak but
+  // before the new temporary file is promoted. Recover that last-known-good
+  // copy before attempting to read the primary cache.
+  if (!SD_MMC.exists(kCachePath) && SD_MMC.exists(kBackupPath)) {
+    SD_MMC.rename(kBackupPath, kCachePath);
   }
-  String json;
-  json.reserve(size + 1);
-  while (file.available()) json += static_cast<char>(file.read());
-  file.close();
+
+  auto readAndParse = [&](const char* path, Catalogue& parsed, String& error) -> bool {
+    File file = SD_MMC.open(path, FILE_READ);
+    if (!file) return false;
+    const size_t size = file.size();
+    if (!size || size > kMaxBytes) {
+      file.close();
+      error = "Cached catalogue has invalid size";
+      return false;
+    }
+    String json;
+    json.reserve(size + 1);
+    while (file.available()) json += static_cast<char>(file.read());
+    file.close();
+    return parseCatalogueJson(json, parsed, error);
+  };
+
   String error;
   Catalogue parsed;
-  if (!parseCatalogueJson(json, parsed, error)) {
-    status_ = "Cache rejected: " + error;
+  bool loaded = readAndParse(kCachePath, parsed, error);
+  if (!loaded && SD_MMC.exists(kBackupPath)) {
+    // The primary file may have been truncated or corrupted during a write.
+    // Retain the backup until it has itself passed full catalogue validation.
+    String backupError;
+    Catalogue backup;
+    if (readAndParse(kBackupPath, backup, backupError)) {
+      if (SD_MMC.exists(kCachePath)) SD_MMC.remove(kCachePath);
+      if (SD_MMC.rename(kBackupPath, kCachePath)) {
+        parsed = backup;
+        loaded = true;
+        error = "";
+      } else {
+        error = "Backup is valid but could not be restored";
+      }
+    } else if (error.isEmpty()) {
+      error = backupError;
+    }
+  }
+
+  if (!loaded) {
+    if (!error.isEmpty()) status_ = "Cache rejected: " + error;
     return false;
   }
+
+  // A validated primary cache supersedes any leftover backup.
+  if (SD_MMC.exists(kBackupPath)) SD_MMC.remove(kBackupPath);
   catalogue_ = parsed;
   hasCache_ = true;
   state_ = HubState::Cached;
