@@ -7,8 +7,8 @@ namespace nexus {
 namespace hub {
 namespace {
 
-constexpr size_t MAX_CATALOGUE_BYTES = 512 * 1024;
-constexpr size_t MAX_FIRMWARE_ENTRIES = 256;
+constexpr size_t MAX_CATALOGUE_BYTES = 2 * 1024 * 1024;
+constexpr size_t MAX_FIRMWARE_ENTRIES = 2048;
 
 bool isHexSha256(const String& value) {
   if (value.length() != 64) return false;
@@ -85,7 +85,7 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
     return false;
   }
   if (json.length() > MAX_CATALOGUE_BYTES) {
-    error = "Catalogue exceeds the 512 KiB safety limit.";
+    error = "Catalogue exceeds the 2 MiB safety limit.";
     return false;
   }
 
@@ -122,15 +122,37 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
     }
   }
 
+  // Current mutant.cloud catalogues use a "firmwares" array. Older snapshots
+  // used named objects at the root, so accept both layouts.
+  JsonArrayConst firmwareArray = root["firmwares"].as<JsonArrayConst>();
+  if (!firmwareArray.isNull()) {
+    uint16_t index = 0;
+    for (JsonVariantConst value : firmwareArray) {
+      if (out.firmwares.size() >= MAX_FIRMWARE_ENTRIES) {
+        error = "Catalogue contains more than 2048 firmware entries; refusing partial index.";
+        out.clear();
+        return false;
+      }
+      JsonObjectConst object = value.as<JsonObjectConst>();
+      FirmwareEntry entry;
+      if (!object.isNull() && readEntry(String(index), object, entry)) {
+        out.firmwares.push_back(entry);
+      } else {
+        ++out.rejectedEntries;
+      }
+      ++index;
+    }
+  }
+
   for (JsonPairConst pair : root) {
     const String key = pair.key().c_str();
-    if (key == "updated" || key == "stock") continue;
+    if (key == "updated" || key == "stock" || key == "firmwares") continue;
 
     JsonObjectConst object = pair.value().as<JsonObjectConst>();
     if (object.isNull()) continue;
 
     if (out.firmwares.size() >= MAX_FIRMWARE_ENTRIES) {
-      error = "Catalogue contains more than 256 firmware entries; refusing partial index.";
+      error = "Catalogue contains more than 2048 firmware entries; refusing partial index.";
       out.clear();
       return false;
     }
