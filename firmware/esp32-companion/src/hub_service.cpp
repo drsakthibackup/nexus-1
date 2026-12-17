@@ -361,6 +361,7 @@ void FirmwareHubService::downloadTask() {
   WiFiClient* stream = http.getStreamPtr();
   uint8_t buffer[1024];
   uint32_t written = 0, lastDataAt = millis();
+  uint32_t lastUiProgress = 0;
   bool failed = false;
   while (http.connected() || (stream && stream->available())) {
     if (!stream) { failed = true; break; }
@@ -370,7 +371,12 @@ void FirmwareHubService::downloadTask() {
       size_t got = stream->readBytes(buffer, want);
       if (!got || written + got > entry.size || out.write(buffer, got) != got) { failed = true; break; }
       written += got; lastDataAt = millis();
-      setStateStatus(HubState::Downloading, "Downloading " + String(written) + "/" + String(entry.size) + " bytes");
+      // Avoid repainting the full touchscreen for every 1 KiB network read.
+      // Publish progress at 256 KiB intervals and once at completion.
+      if (written == entry.size || written - lastUiProgress >= 256UL * 1024UL) {
+        lastUiProgress = written;
+        setStateStatus(HubState::Downloading, "Downloading " + String(written) + "/" + String(entry.size) + " bytes");
+      }
     } else {
       if (millis() - lastDataAt > 20000) { failed = true; break; }
       vTaskDelay(pdMS_TO_TICKS(10));
