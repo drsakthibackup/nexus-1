@@ -132,7 +132,7 @@ bool WifiService::connect(const String& ssid, const String& password, int32_t ch
   // Keep the UI loop responsive while the ESP32 Wi-Fi driver associates.
   // poll() owns success, timeout, and failure transitions.
   WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(false);
+  WiFi.setAutoReconnect(true);
   connectStartedAt_ = millis();
   lastStateCheck_ = connectStartedAt_;
   state_ = WifiState::Connecting;
