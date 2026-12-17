@@ -203,6 +203,7 @@ void FirmwareHubService::fetchTask() {
   http.setConnectTimeout(10000);
   http.setTimeout(10000);
   http.setReuse(false);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   if (!http.begin(client, kCatalogueUrl)) {
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Could not start HTTPS request");
     return;
@@ -343,6 +344,8 @@ void FirmwareHubService::downloadTask() {
   HTTPClient http;
   http.setConnectTimeout(12000);
   http.setTimeout(20000);
+  http.setReuse(false);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   if (!http.begin(client, entry.packageUrl)) {
     setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Could not start firmware download"); return;
   }
