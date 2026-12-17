@@ -491,7 +491,7 @@ void onTap(int x,int y){
     selectedSdFirmwarePath=sdFirmwareFiles[index];
     selectedSdFirmwareProduct="";selectedSdFirmwareSize=0;
     selectedSdFirmwareValid=readSdPackageHeader(selectedSdFirmwarePath,selectedSdFirmwareProduct,selectedSdFirmwareSize);
-    sdDeleteArmed=false;detailReturnPage=Page::Swap;detailReturnPage=Page::Hub;page=Page::HubDetail;drawPage();return;
+    sdDeleteArmed=false;detailReturnPage=Page::Swap;page=Page::HubDetail;drawPage();return;
    }
   }
   if(y>=246&&y<272){
