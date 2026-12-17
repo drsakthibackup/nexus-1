@@ -612,9 +612,9 @@ void loop(){
  const String currentDockUiStatus = String(nexus::dock::statusText()) + String(nexus::dock::helloValid() ? nexus::dock::moduleCount() : 0);
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
-  if(page==Page::Home || page==Page::Tests) drawPage();
+  if(page==Page::Home || page==Page::Dock || page==Page::Tests) drawPage();
  }
- if(page==Page::Tests && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
+ if((page==Page::Dock || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
  if(page==Page::Hub || page==Page::HubDetail){
   static String previousHubStatus="";
