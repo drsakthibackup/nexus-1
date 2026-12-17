@@ -17,6 +17,105 @@ constexpr char kCachePath[] = "/NEXUS/HUB/catalog.json";
 constexpr char kTempPath[] = "/NEXUS/HUB/catalog.tmp";
 constexpr char kBackupPath[] = "/NEXUS/HUB/catalog.bak";
 constexpr char kEtagPath[] = "/NEXUS/HUB/catalog.etag";
+constexpr char kIndexPath[] = "/NEXUS/HUB/catalog.idx";
+constexpr char kIndexTempPath[] = "/NEXUS/HUB/catalog.idx.tmp";
+constexpr char kIndexBackupPath[] = "/NEXUS/HUB/catalog.idx.bak";
+constexpr char kIndexHeader[] = "NEXUS-HUB-INDEX-1";
+
+String cleanIndexField(String value) {
+  value.replace("\\t", " ");
+  value.replace("\\r", " ");
+  value.replace("\\n", " ");
+  return value;
+}
+
+bool writeIndexCache(const Catalogue& catalogue) {
+  if (!SD_MMC.exists("/NEXUS")) SD_MMC.mkdir("/NEXUS");
+  if (!SD_MMC.exists(kCacheDir)) SD_MMC.mkdir(kCacheDir);
+  if (SD_MMC.exists(kIndexTempPath)) SD_MMC.remove(kIndexTempPath);
+  File file = SD_MMC.open(kIndexTempPath, FILE_WRITE);
+  if (!file) return false;
+  String header = String(kIndexHeader) + "\\t" + cleanIndexField(catalogue.updated) + "\\n";
+  bool ok = file.print(header) == header.length();
+  for (const FirmwareEntry& e : catalogue.firmwares) {
+    String fields[] = {e.key,e.name,e.author,e.version,e.date,e.description,e.packageUrl,
+                       e.fileName,e.product,e.sha256,e.kind,String(e.size),
+                       String((e.beta ? 1 : 0) | (e.stock ? 2 : 0) |
+                              (e.keyboard ? 4 : 0) | (e.mouse ? 8 : 0))};
+    String line;
+    for (size_t i=0;i<sizeof(fields)/sizeof(fields[0]);++i) {
+      if (i) line += '\\t';
+      line += cleanIndexField(fields[i]);
+    }
+    line += '\\n';
+    if (file.print(line) != line.length()) { ok=false; break; }
+  }
+  file.flush();
+  file.close();
+  if (!ok) { SD_MMC.remove(kIndexTempPath); return false; }
+  if (SD_MMC.exists(kIndexBackupPath)) SD_MMC.remove(kIndexBackupPath);
+  const bool hadOld = SD_MMC.exists(kIndexPath);
+  if (hadOld && !SD_MMC.rename(kIndexPath,kIndexBackupPath)) {
+    SD_MMC.remove(kIndexTempPath); return false;
+  }
+  if (!SD_MMC.rename(kIndexTempPath,kIndexPath)) {
+    if (hadOld) SD_MMC.rename(kIndexBackupPath,kIndexPath);
+    SD_MMC.remove(kIndexTempPath); return false;
+  }
+  if (hadOld) SD_MMC.remove(kIndexBackupPath);
+  return true;
+}
+
+bool isValidIndexHash(const String& value) {
+  if(value.length()!=64) return false;
+  for(size_t i=0;i<value.length();++i){
+    const char c=value[i];
+    if(!((c>='0'&&c<='9')||(c>='a'&&c<='f')||(c>='A'&&c<='F'))) return false;
+  }
+  return true;
+}
+
+bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
+  File file=SD_MMC.open(path,FILE_READ);
+  if(!file){error="Local firmware index is missing.";return false;}
+  String header=file.readStringUntil('\\n');
+  header.trim();
+  if(!header.startsWith(String(kIndexHeader)+"\\t")){
+    file.close();error="Local firmware index version is invalid.";return false;
+  }
+  catalogue.clear();
+  catalogue.updated=header.substring(strlen(kIndexHeader)+1);
+  while(file.available()){
+    String line=file.readStringUntil('\\n');
+    if(line.isEmpty()) continue;
+    String fields[13];
+    size_t field=0,start=0;
+    for(size_t i=0;i<=line.length();++i){
+      if(i==line.length() || line[i]=='\\t'){
+        if(field>=13){file.close();catalogue.clear();error="Local index row has too many fields.";return false;}
+        fields[field++]=line.substring(start,i);start=i+1;
+      }
+    }
+    if(field!=13){file.close();catalogue.clear();error="Local index row is incomplete.";return false;}
+    FirmwareEntry e;
+    e.key=fields[0];e.name=fields[1];e.author=fields[2];e.version=fields[3];
+    e.date=fields[4];e.description=fields[5];e.packageUrl=fields[6];e.fileName=fields[7];
+    e.product=fields[8];e.sha256=fields[9];e.kind=fields[10];
+    e.size=static_cast<uint32_t>(strtoul(fields[11].c_str(),nullptr,10));
+    const uint8_t flags=static_cast<uint8_t>(strtoul(fields[12].c_str(),nullptr,10));
+    e.beta=flags&1;e.stock=flags&2;e.keyboard=flags&4;e.mouse=flags&8;
+    if(e.name.isEmpty() || !e.packageUrl.startsWith("https://") || !isFm1Product(e.product) ||
+       e.fileName.isEmpty() || e.fileName.indexOf("..")>=0 || !e.size || !isValidIndexHash(e.sha256)){
+      file.close();catalogue.clear();error="Local index contains invalid firmware metadata.";return false;
+    }
+    if(catalogue.firmwares.size()>=1024){file.close();catalogue.clear();error="Local index exceeds 1024 entries.";return false;}
+    catalogue.firmwares.push_back(e);
+  }
+  file.close();
+  if(catalogue.firmwares.empty()){error="Local index contains no firmware entries.";return false;}
+  return true;
+}
+
 constexpr size_t kMaxBytes = 4 * 1024 * 1024;
 }
 
@@ -52,13 +151,29 @@ bool FirmwareHubService::loadCacheLocked() {
     SD_MMC.rename(kBackupPath, kCachePath);
   }
 
-  auto readAndParse = [&](const char* path, Catalogue& parsed, String& error) -> bool {
-    return parseCatalogueFile(path, parsed, error);
-  };
-
   String error;
   Catalogue parsed;
-  bool loaded = readAndParse(kCachePath, parsed, error);
+  bool loaded = readIndexCache(kIndexPath, parsed, error);
+  if (!loaded && SD_MMC.exists(kIndexBackupPath)) {
+    String backupError;
+    Catalogue backup;
+    if (readIndexCache(kIndexBackupPath, backup, backupError)) {
+      if (SD_MMC.exists(kIndexPath)) SD_MMC.remove(kIndexPath);
+      if (SD_MMC.rename(kIndexBackupPath,kIndexPath)) {
+        parsed=backup; loaded=true; error="";
+      }
+    }
+  }
+  // Older builds stored only catalog.json. Convert it once into the compact
+  // FM Buddy-style row index so subsequent boots do not parse the full JSON.
+  if (!loaded) {
+    String jsonError;
+    if (parseCatalogueFile(kCachePath,parsed,jsonError)) {
+      loaded=true;
+      writeIndexCache(parsed);
+      error="";
+    } else if (error.isEmpty()) error=jsonError;
+  }
   if (!loaded && SD_MMC.exists(kBackupPath)) {
     // The primary file may have been truncated or corrupted during a write.
     // Retain the backup until it has itself passed full catalogue validation.
@@ -168,7 +283,9 @@ void FirmwareHubService::taskEntry(void* arg) {
 
 void FirmwareHubService::fetchTask() {
   String etag;
-  loadEtag(etag);
+  // An ETag is meaningful only when a validated local index exists. Sending
+  // a stale ETag without a usable cache can produce HTTP 304 and an empty Hub.
+  if (hasCache()) loadEtag(etag);
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
   HTTPClient http;
@@ -255,6 +372,9 @@ void FirmwareHubService::fetchTask() {
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue parsed, but SD cache promotion failed");
     return;
   }
+  // Persist the compact index before publishing success. A failed index
+  // write does not discard a valid catalogue.json; next boot can rebuild it.
+  writeIndexCache(parsed);
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
   catalogue_ = parsed;
   hasCache_ = true;
