@@ -33,7 +33,7 @@ constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
-enum class Page:uint8_t { Home, Tests, SD, Hub, HubDetail, XY, Settings, Wifi };
+enum class Page:uint8_t { Home, Dock, Tests, SD, Hub, HubDetail, XY, Settings, Wifi };
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
@@ -124,7 +124,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 DOCK";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -198,6 +198,32 @@ void drawHome(){
  label(String("Wi-Fi: ")+(wifiService.connected()?"CONNECTED":"OFFLINE"),20,228,1,wifiService.connected()?GREEN:AMBER);
  label(String("Touch: ")+(touchBusSeen?"READY":"CHECK")+"   XY PAD",20,246,1,touchBusSeen?GREEN:AMBER);
 }
+void drawDock(){
+ panel(10,54,220,42);label("FM1 DOCK",20,68,2,ACCENT);
+ panel(10,104,220,55,PANEL2);
+ label("DEVICE CONNECTION",18,115,1,MUTED,PANEL2);
+ const auto state=nexus::usb::state();
+ const bool rom=state==nexus::usb::State::Fm1RomFound;
+ const bool connected=nexus::usb::fm1Detected();
+ label(rom?"ROM BOOTLOADER":connected?"FM1 DETECTED":"NOT CONNECTED",18,135,2,connected?GREEN:AMBER,PANEL2);
+ panel(10,168,220,55);
+ label("READ-ONLY LINK STATUS",18,179,1,MUTED);
+ String dockStatus=nexus::dock::statusText();
+ if(dockStatus.length()>30)dockStatus=dockStatus.substring(0,30);
+ label(dockStatus,18,199,1,nexus::dock::helloValid()?GREEN:AMBER);
+ panel(10,232,220,38,PANEL2);
+ if(rom){
+  label("ROM DETECTION ONLY",18,240,1,AMBER,PANEL2);
+  label("RAM launch is not enabled",18,254,1,WHITE,PANEL2);
+ }else if(nexus::dock::helloValid()){
+  label("HELLO VERIFIED",18,238,1,GREEN,PANEL2);
+  label("Protocol "+String(nexus::dock::protocolVersion())+"  ABI "+String(nexus::dock::abiVersion())+"  Modules "+String(nexus::dock::moduleCount()),18,254,1,WHITE,PANEL2);
+ }else{
+  label("SAFE MODE",18,240,1,AMBER,PANEL2);
+  label("No install / flash actions available",18,254,1,WHITE,PANEL2);
+ }
+}
+
 void drawTests(){
  panel(10,54,220,42);label("HARDWARE CHECKS",20,68,2,WHITE);
  rowStatus(105,"LCD / BACKLIGHT",true,"Screen is drawing this page");
@@ -413,13 +439,13 @@ void drawWifi(){
 }
 void drawPage(){
  tft.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
  if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdTried)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Home){
-  if(y>=54&&y<=120){page=Page::Tests;drawPage();return;}
+  if(y>=54&&y<=120){page=Page::Dock;drawPage();return;}
   if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdTried)checkSD();hubShowSd=true;scanSdFirmwareFiles();drawPage();return;}
   if(y>=130&&y<=188&&x>115&&x<=230){page=Page::SD;if(!sdTried)checkSD();drawPage();return;}
   if(y>=198&&y<=265){page=Page::Settings;drawPage();return;}
