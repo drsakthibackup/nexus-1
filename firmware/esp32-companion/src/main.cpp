@@ -578,7 +578,14 @@ void loop(){
  }
  if(page==Page::Tests && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
- if(page==Page::Hub){ static String previousHubStatus=""; String currentHubStatus=firmwareHub.status(); if(currentHubStatus!=previousHubStatus){previousHubStatus=currentHubStatus;drawPage();} }
+ if(page==Page::Hub || page==Page::HubDetail){
+  static String previousHubStatus="";
+  String currentHubStatus=firmwareHub.status();
+  if(currentHubStatus!=previousHubStatus){
+   previousHubStatus=currentHubStatus;
+   drawPage();
+  }
+ }
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Wifi && currentWifiUiState!=lastWifiUiState){
   lastWifiUiState=currentWifiUiState;
