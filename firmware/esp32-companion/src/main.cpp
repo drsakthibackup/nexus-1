@@ -56,7 +56,7 @@ String sdMessage="Not checked";
 uint64_t sdTotal=0, sdUsed=0;
 uint16_t hubScrollIndex=0;
 bool hubShowSd=false;
-bool hubAutoFetchAttempted=false;
+uint32_t lastHubAutoFetchAt=0;
 std::vector<String> sdFirmwareFiles;
 nexus::hub::FirmwareEntry selectedHubEntry;
 String selectedSdFirmwarePath;
@@ -530,7 +530,7 @@ void onTap(int x,int y){
  }
 
  if(page==Page::Hub){
-  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();else if(!firmwareHub.hasCache()&&wifiService.connected()&&!firmwareHub.busy()){hubAutoFetchAttempted=true;firmwareHub.refresh(true);}drawPage();return;}
+  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();else if(sdReady&&wifiService.connected()&&!firmwareHub.busy()){lastHubAutoFetchAt=millis();firmwareHub.refresh(true);}drawPage();return;}
   if(y>=158&&y<224){
    const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-158)/22);
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
@@ -553,7 +553,7 @@ void onTap(int x,int y){
    drawPage();return;
   }
   if(y>=254&&y<276){
-   if(x<120){if(hubShowSd)scanSdFirmwareFiles();else{hubAutoFetchAttempted=true;firmwareHub.refresh(wifiService.connected());}}
+   if(x<120){if(hubShowSd)scanSdFirmwareFiles();else{lastHubAutoFetchAt=millis();firmwareHub.refresh(wifiService.connected());}}
    else{hubShowSd=!hubShowSd;hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();}
    drawPage();return;
   }
@@ -673,7 +673,9 @@ void setup(){
  tft.init();tft.setRotation(0);tft.fillScreen(TFT_BLACK);drawPage();
  Wire.beginTransmission(TOUCH_ADDR);touchBusSeen=(Wire.endTransmission()==0);
  Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
- Serial.println("[NEXUS] SD mount is user-triggered; Hub caches catalogue only.");
+ // Match FM1 Buddy: mount SD before the Firmware Hub job starts.
+ checkSD();
+ Serial.printf("[NEXUS][Hub] startup SD mount: %s\\n",sdReady?"ready":"unavailable");
  nexus::usb::begin();
 }
 void loop(){
@@ -689,8 +691,10 @@ void loop(){
  }
  if((page==Page::Dock || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
- if(page==Page::Hub && !hubShowSd && !hubAutoFetchAttempted && !firmwareHub.hasCache() && wifiService.connected() && !firmwareHub.busy()){
-  hubAutoFetchAttempted=true;
+ if(page==Page::Hub && !hubShowSd && sdReady && wifiService.connected() && !firmwareHub.busy() &&
+    (firmwareHub.state()==nexus::hub::HubState::Empty || firmwareHub.state()==nexus::hub::HubState::Failed) &&
+    millis()-lastHubAutoFetchAt>=15000){
+  lastHubAutoFetchAt=millis();
   firmwareHub.refresh(true);
  }
  if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap){
