@@ -474,6 +474,13 @@ bool FirmwareHubService::hasCache() const {
   if (mutex_) xSemaphoreGive(mutex_);
   return value;
 }
+bool FirmwareHubService::busy() const {
+  if (!mutex_) return false;
+  xSemaphoreTake(mutex_, portMAX_DELAY);
+  const bool value = taskRunning_;
+  xSemaphoreGive(mutex_);
+  return value;
+}
 
 }  // namespace hub
 }  // namespace nexus
