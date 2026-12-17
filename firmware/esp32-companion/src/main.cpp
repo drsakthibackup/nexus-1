@@ -57,6 +57,7 @@ uint64_t sdTotal=0, sdUsed=0;
 uint16_t hubScrollIndex=0;
 bool hubShowSd=false;
 uint32_t lastHubAutoFetchAt=0;
+bool hubAutoFetchAttempted=false;
 std::vector<String> sdFirmwareFiles;
 nexus::hub::FirmwareEntry selectedHubEntry;
 String selectedSdFirmwarePath;
@@ -290,9 +291,14 @@ void drawHub(){
  panel(125,91,105,28,!hubShowSd?ACCENT:PANEL2);label("ONLINE HUB",148,100,1,!hubShowSd?TFT_BLACK:WHITE,!hubShowSd?ACCENT:PANEL2);
  uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
  String status=hubShowSd?(sdFirmwareFolderFound?"LOCAL /fm1 FOLDER":"SD /fm1 FOLDER NOT FOUND"):firmwareHub.status();
- if(status.length()>34)status=status.substring(0,34);
- label(status,16,126,1,hubShowSd?(sdFirmwareFolderFound?GREEN:AMBER):(firmwareHub.state()==nexus::hub::HubState::Ready?GREEN:AMBER),BG);
- label(String(hubShowSd?"SD FIRMWARES  ":"ONLINE FIRMWARES  ")+String(count),16,145,1,MUTED,BG);
+ const uint16_t statusColor=hubShowSd?(sdFirmwareFolderFound?GREEN:AMBER):(firmwareHub.state()==nexus::hub::HubState::Ready?GREEN:AMBER);
+ // Show the complete failure reason over two lines instead of hiding it behind
+ // the old 34-character truncation while the catalogue parser diagnoses errors.
+ String statusLine1=status.substring(0,31);
+ String statusLine2=status.length()>31?status.substring(31,62):"";
+ label(statusLine1,16,124,1,statusColor,BG);
+ if(!statusLine2.isEmpty())label(statusLine2,16,135,1,statusColor,BG);
+ label(String(hubShowSd?"SD FIRMWARES  ":"ONLINE FIRMWARES  ")+String(count),16,148,1,MUTED,BG);
  for(uint8_t row=0;row<3;row++){
   const uint16_t index=hubScrollIndex+row;const int y=158+row*22;panel(10,y,220,20,PANEL2);
   if(index<count){
@@ -530,7 +536,7 @@ void onTap(int x,int y){
  }
 
  if(page==Page::Hub){
-  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();else if(sdReady&&wifiService.connected()&&!firmwareHub.busy()){lastHubAutoFetchAt=millis();firmwareHub.refresh(true);}drawPage();return;}
+  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();else if(sdReady&&wifiService.connected()&&!firmwareHub.busy()){lastHubAutoFetchAt=millis();hubAutoFetchAttempted=true;firmwareHub.refresh(true);}drawPage();return;}
   if(y>=158&&y<224){
    const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-158)/22);
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
@@ -553,7 +559,7 @@ void onTap(int x,int y){
    drawPage();return;
   }
   if(y>=254&&y<276){
-   if(x<120){if(hubShowSd)scanSdFirmwareFiles();else{lastHubAutoFetchAt=millis();firmwareHub.refresh(wifiService.connected());}}
+   if(x<120){if(hubShowSd)scanSdFirmwareFiles();else{lastHubAutoFetchAt=millis();hubAutoFetchAttempted=true;firmwareHub.refresh(wifiService.connected());}}
    else{hubShowSd=!hubShowSd;hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();}
    drawPage();return;
   }
@@ -691,10 +697,15 @@ void loop(){
  }
  if((page==Page::Dock || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
- if(page==Page::Hub && !hubShowSd && sdReady && wifiService.connected() && !firmwareHub.busy() &&
-    (firmwareHub.state()==nexus::hub::HubState::Empty || firmwareHub.state()==nexus::hub::HubState::Cached || firmwareHub.state()==nexus::hub::HubState::Failed) &&
+ // Auto-fetch once per boot/session when the online catalogue has not yet
+ // been attempted. A failed response must not trigger an endless 15-second
+ // download/cache/retry loop; the visible REFRESH control remains available.
+ if(page==Page::Hub && !hubShowSd && sdReady && wifiService.connected() &&
+    !hubAutoFetchAttempted && !firmwareHub.busy() &&
+    (firmwareHub.state()==nexus::hub::HubState::Empty || firmwareHub.state()==nexus::hub::HubState::Cached) &&
     millis()-lastHubAutoFetchAt>=15000){
   lastHubAutoFetchAt=millis();
+  hubAutoFetchAttempted=true;
   firmwareHub.refresh(true);
  }
  if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap){
