@@ -130,8 +130,8 @@ void panel(int x,int y,int w,int h,uint16_t c=PANEL){tft.fillRoundRect(x,y,w,h,8
 void header(){
  tft.fillRect(0,0,SW,HEADER_H,TFT_BLACK);
  label("NEXUS-1",12,8,2,ACCENT,TFT_BLACK);
- panel(177,8,53,25,nexus::usb::fm1Connected()?0x1A64:0x4200);
- label(nexus::usb::fm1Connected()?"FM1 +":"FM1 -",184,16,1,nexus::usb::fm1Connected()?GREEN:AMBER,nexus::usb::fm1Connected()?0x1A64:0x4200);
+ panel(177,8,53,25,nexus::usb::fm1Detected()?0x1A64:0x4200);
+ label(nexus::usb::fm1Detected()?"FM1 +":"FM1 -",184,16,1,nexus::usb::fm1Detected()?GREEN:AMBER,nexus::usb::fm1Detected()?0x1A64:0x4200);
  tft.drawFastHLine(0,HEADER_H-1,SW,ACCENT);
 }
 void nav(){
@@ -185,8 +185,8 @@ void checkSD(){
 void drawHome(){
  panel(10,54,220,66);tft.drawRoundRect(10,54,220,66,8,ACCENT);
  label("FM1 CONNECTION",20,64,1,MUTED);
- label(nexus::usb::fm1Connected()?"DEVICE DETECTED":"NOT CONNECTED",20,82,2,nexus::usb::fm1Connected()?GREEN:AMBER);
- label(nexus::dock::helloValid()?"DOCK LINK VERIFIED":nexus::usb::fm1Connected()?"USB MIDI DEVICE":"CONNECT FM1 TO CONTINUE",20,105,1,WHITE);
+ label(nexus::usb::state()==nexus::usb::State::Fm1RomFound?"ROM BOOTLOADER DETECTED":nexus::usb::fm1Detected()?"DEVICE DETECTED":"NOT CONNECTED",20,82,2,nexus::usb::fm1Detected()?GREEN:AMBER);
+ label(nexus::dock::helloValid()?"DOCK LINK VERIFIED":nexus::usb::state()==nexus::usb::State::Fm1RomFound?"READ-ONLY ROM DETECTION":nexus::usb::fm1Connected()?"USB MIDI DEVICE":"CONNECT FM1 TO CONTINUE",20,105,1,WHITE);
  panel(10,130,105,58);tft.drawRoundRect(10,130,105,58,8,ACCENT);label("FIRMWARE HUB",18,141,1,MUTED);label("OPEN LIBRARY",18,164,1,GREEN);
  panel(125,130,105,58);tft.drawRoundRect(125,130,105,58,8,ACCENT);label("SD CARD",135,141,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"NOT CHECKED",135,164,1,sdReady?GREEN:AMBER);
  panel(10,198,220,67);tft.drawRoundRect(10,198,220,67,8,ACCENT);label("SYSTEM STATUS",20,208,1,MUTED);
