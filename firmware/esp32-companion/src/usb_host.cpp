@@ -21,7 +21,8 @@
 
 namespace nexus::usb {
 namespace {
-constexpr uint32_t HOST_START_DELAY_MS = 1800;
+constexpr uint32_t HOST_START_DELAY_MS = 0;
+static volatile bool hostRequested = false;
 static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
 static volatile bool midiPresent[CFG_TUH_MIDI] = {};
@@ -112,12 +113,23 @@ void hostTask(void*) {
 }
 } // namespace
 
-void begin() { setState(State::Waiting); }
+void begin() {
+  hostRequested = false;
+  hostStarted = false;
+  setState(State::Waiting);
+}
+
+bool requestHost() {
+  if (hostStarted || currentState == State::Starting || currentState == State::Error) return false;
+  hostRequested = true;
+  return true;
+}
 
 void poll() {
-  if (hostStarted || currentState == State::Error || millis() < HOST_START_DELAY_MS) return;
+  if (!hostRequested || hostStarted || currentState == State::Error ||
+      millis() < HOST_START_DELAY_MS) return;
   setState(State::Starting);
-  // The S3 USB controller is shared with native USB CDC. FM1 Buddy releases CDC before host mode.
+  // USB CDC remains available for browser flashing until the user explicitly starts host mode.
   Serial.end();
   esp_register_shutdown_handler(restoreUsbPhy);
   if (xTaskCreatePinnedToCore(hostTask, "nexus-usb-host", 8192, nullptr, 5, nullptr, 1) != pdPASS)
