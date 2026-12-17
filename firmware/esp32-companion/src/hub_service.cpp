@@ -393,13 +393,19 @@ void FirmwareHubService::downloadTask() {
   mbedtls_sha256_init(&sha);
   int shaResult = mbedtls_sha256_starts(&sha, 0);
   uint8_t hashBuffer[1024];
+  uint32_t hashedBytes = 0;
   while (shaResult == 0 && verify.available()) {
     const int got = verify.read(hashBuffer, sizeof(hashBuffer));
-    if (got <= 0) { shaResult = -1; break; }
+    if (got <= 0 || hashedBytes + static_cast<uint32_t>(got) > entry.size) {
+      shaResult = -1;
+      break;
+    }
     shaResult = mbedtls_sha256_update(&sha, hashBuffer, static_cast<size_t>(got));
+    if (shaResult == 0) hashedBytes += static_cast<uint32_t>(got);
     vTaskDelay(1);
   }
   uint8_t digest[32] = {};
+  if (shaResult == 0 && hashedBytes != entry.size) shaResult = -1;
   if (shaResult == 0) shaResult = mbedtls_sha256_finish(&sha, digest);
   mbedtls_sha256_free(&sha);
   verify.close();
