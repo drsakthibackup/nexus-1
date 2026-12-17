@@ -126,6 +126,7 @@ void poll() {
 State state() { return currentState; }
 const char* deviceName() { return currentName; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
+bool fm1Detected() { return currentState == State::Fm1Found || currentState == State::Fm1RomFound; }
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
 
 const char* statusText() {
