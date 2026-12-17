@@ -18,6 +18,7 @@ class FirmwareHubService {
   uint16_t entryCount() const;
   bool entryAt(uint16_t index, FirmwareEntry& out) const;
   bool hasCache() const;
+  bool busy() const;
 
  private:
   static void taskEntry(void* arg);
