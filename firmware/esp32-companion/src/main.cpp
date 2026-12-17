@@ -33,7 +33,8 @@ constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
-enum class Page:uint8_t { Home, Dock, Tests, SD, Hub, HubDetail, XY, Settings, Wifi };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Settings, Wifi };
+Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
 String wifiSsid="", wifiPassword="";
@@ -124,7 +125,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -245,6 +246,23 @@ void drawSD(){
  if(sdReady){label(String((double)sdTotal/1048576.0,1)+" MB total",20,205,1,WHITE);label(String((double)sdUsed/1048576.0,1)+" MB used",125,205,1,WHITE);}
  else label("No capacity data",20,211,1,MUTED);
  panel(10,244,220,26, PANEL2);label("Tap here to retry mount",45,252,1,ACCENT,PANEL2);
+}
+void drawSwap(){
+ panel(10,50,220,36);label("FM1 SWAP LIBRARY",18,61,2,ACCENT);
+ String status=sdFirmwareFolderFound?"LOCAL /fm1 PACKAGE STORE":"SD /fm1 FOLDER NOT FOUND";
+ label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
+ label("PACKAGES  "+String(sdFirmwareFiles.size()),16,114,1,MUTED,BG);
+ for(uint8_t row=0;row<5;row++){
+  const uint16_t index=hubScrollIndex+row;const int y=132+row*22;
+  panel(10,y,220,20,PANEL2);
+  if(index<sdFirmwareFiles.size()){
+   String title=sdFirmwareFiles[index].substring(sdFirmwareFiles[index].lastIndexOf('/')+1);
+   if(title.length()>32)title=title.substring(0,32);
+   label(title,16,y+6,1,WHITE,PANEL2);
+  }else label(sdFirmwareFolderFound?"No more packages":"Insert SD card",16,y+6,1,MUTED,PANEL2);
+ }
+ panel(10,246,105,24,PANEL2);label("RESCAN",39,253,1,ACCENT,PANEL2);
+ panel(125,246,105,24,PANEL2);label("NEXT",163,253,1,hubScrollIndex+5<sdFirmwareFiles.size()?ACCENT:MUTED,PANEL2);
 }
 void drawHub(){
  panel(10,50,220,36);label("FIRMWARE HUB",18,61,2,ACCENT);
@@ -441,7 +459,7 @@ void drawWifi(){
 }
 void drawPage(){
  tft.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -459,13 +477,30 @@ void onTap(int x,int y){
  }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
  if(page==Page::Dock && y>=276 && y<310){
-  page=Page::Hub;
-  hubShowSd=true;
+  page=Page::Swap;
   hubScrollIndex=0;
+  if(!sdTried)checkSD();
   scanSdFirmwareFiles();
   drawPage();
   return;
  }
+ if(page==Page::Swap){
+  if(y>=132&&y<242){
+   const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-132)/22);
+   if(index<sdFirmwareFiles.size()){
+    selectedSdFirmwarePath=sdFirmwareFiles[index];
+    selectedSdFirmwareProduct="";selectedSdFirmwareSize=0;
+    selectedSdFirmwareValid=readSdPackageHeader(selectedSdFirmwarePath,selectedSdFirmwareProduct,selectedSdFirmwareSize);
+    sdDeleteArmed=false;detailReturnPage=Page::Swap;detailReturnPage=Page::Hub;page=Page::HubDetail;drawPage();return;
+   }
+  }
+  if(y>=246&&y<272){
+   if(x<120){hubScrollIndex=0;scanSdFirmwareFiles();}
+   else if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;
+   drawPage();return;
+  }
+ }
+
  if(page==Page::Hub){
   if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();drawPage();return;}
   if(y>=158&&y<224){
@@ -496,7 +531,7 @@ void onTap(int x,int y){
   }
  }
  if(page==Page::HubDetail){
-  if(y>=248&&y<276&&x<82){page=Page::Hub;sdDeleteArmed=false;drawPage();return;}
+  if(y>=248&&y<276&&x<82){page=detailReturnPage;sdDeleteArmed=false;drawPage();return;}
   if(selectedSdFirmwarePath.length()&&y>=248&&y<276&&x>=86){
    if(!sdDeleteArmed){sdDeleteArmed=true;drawPage();return;}
    if(firmwareHub.busy()){
@@ -505,7 +540,7 @@ void onTap(int x,int y){
     drawPage();return;
    }
    if(SD_MMC.remove(selectedSdFirmwarePath)){
-    selectedSdFirmwarePath="";sdDeleteArmed=false;scanSdFirmwareFiles();page=Page::Hub;
+    selectedSdFirmwarePath="";sdDeleteArmed=false;scanSdFirmwareFiles();page=detailReturnPage;
     Serial.println("[NEXUS][Hub] SD firmware deleted");
    }else{sdDeleteArmed=false;Serial.println("[NEXUS][Hub] SD firmware delete failed");}
    drawPage();return;
@@ -626,7 +661,7 @@ void loop(){
  }
  if((page==Page::Dock || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
- if(page==Page::Hub || page==Page::HubDetail){
+ if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap){
   static String previousHubStatus="";
   String currentHubStatus=firmwareHub.status();
   if(currentHubStatus!=previousHubStatus){
@@ -642,7 +677,7 @@ void loop(){
  }
  if(sdRescanPending && !firmwareHub.busy()){
   scanSdFirmwareFiles();
-  if(page==Page::Hub || page==Page::HubDetail)drawPage();
+  if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap)drawPage();
  }
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Wifi && currentWifiUiState!=lastWifiUiState){
