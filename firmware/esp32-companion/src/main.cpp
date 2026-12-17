@@ -63,6 +63,7 @@ uint32_t selectedSdFirmwareSize=0;
 bool selectedSdFirmwareValid=false;
 bool sdDeleteArmed=false;
 bool sdFirmwareFolderFound=false;
+bool sdRescanPending=false;
 void scanSdFirmwareFolder(const String& folder,uint8_t depth){
  if(depth>6)return;
  File dir=SD_MMC.open(folder);
@@ -85,6 +86,7 @@ void scanSdFirmwareFolder(const String& folder,uint8_t depth){
 }
 
 bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
+ if(firmwareHub.busy())return false;
  File file=SD_MMC.open(path,FILE_READ);
  if(!file)return false;
  fileSize=static_cast<uint32_t>(file.size());
@@ -110,6 +112,8 @@ bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
 }
 
 void scanSdFirmwareFiles(){
+ if(firmwareHub.busy()){sdRescanPending=true;return;}
+ sdRescanPending=false;
  sdFirmwareFiles.clear();sdFirmwareFolderFound=false;
  if(!sdReady)return;
  File root=SD_MMC.open("/fm1");
@@ -167,6 +171,7 @@ bool touchRead(int& x,int& y){
  return true;
 }
 void checkSD(){
+ if(firmwareHub.busy()){sdMessage="Hub operation active; retry after it finishes";return;}
  sdTried=true;sdReady=false;sdMessage="Mounting card...";
  SD_MMC.end();
  SD_MMC.setPins(SD_CLK,SD_CMD,SD_D0,SD_D1,SD_D2,SD_D3);
@@ -458,6 +463,11 @@ void onTap(int x,int y){
   if(y>=248&&y<276&&x<82){page=Page::Hub;sdDeleteArmed=false;drawPage();return;}
   if(selectedSdFirmwarePath.length()&&y>=248&&y<276&&x>=86){
    if(!sdDeleteArmed){sdDeleteArmed=true;drawPage();return;}
+   if(firmwareHub.busy()){
+    sdDeleteArmed=false;
+    Serial.println("[NEXUS][Hub] SD delete blocked while Hub operation is active");
+    drawPage();return;
+   }
    if(SD_MMC.remove(selectedSdFirmwarePath)){
     selectedSdFirmwarePath="";sdDeleteArmed=false;scanSdFirmwareFiles();page=Page::Hub;
     Serial.println("[NEXUS][Hub] SD firmware deleted");
@@ -588,10 +598,15 @@ void loop(){
    // Refresh local packages as soon as a download passes SHA-256 and is
    // promoted into /fm1/, without requiring a manual SD rescan.
    if(currentHubStatus.startsWith("Verified package saved:")){
-    scanSdFirmwareFiles();
+    // Defer the SD scan until the Hub task releases the card.
+    sdRescanPending=true;
    }
    drawPage();
   }
+ }
+ if(sdRescanPending && !firmwareHub.busy()){
+  scanSdFirmwareFiles();
+  if(page==Page::Hub || page==Page::HubDetail)drawPage();
  }
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Wifi && currentWifiUiState!=lastWifiUiState){
