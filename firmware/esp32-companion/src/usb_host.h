@@ -8,6 +8,7 @@ State state();
 const char* statusText();
 const char* deviceName();
 bool fm1Connected();
+bool fm1Detected();
 bool midiConnected();
 void onUsbDeviceMount();
 void onMidiMount(uint8_t index, uint8_t deviceAddress);
