@@ -73,9 +73,9 @@ bool saveCredentials(const String& ssid, const String& password) {
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, false)) return false;
   const size_t ssidBytes = prefs.putString(SSID_KEY, ssid);
-  prefs.putString(PASSWORD_KEY, password);
+  const size_t passwordBytes = prefs.putString(PASSWORD_KEY, password);
   prefs.end();
-  return ssidBytes > 0;
+  return ssidBytes > 0 && passwordBytes > 0;
 }
 }  // namespace
 
@@ -83,7 +83,7 @@ void WifiService::begin() {
   if (started_) return;
   started_ = true;
   WiFi.onEvent(onWiFiEvent);
-  WiFi.setAutoReconnect(false);
+  WiFi.setAutoReconnect(true);
 
   Preferences prefs;
   if (!prefs.begin(NVS_NAMESPACE, true)) {
