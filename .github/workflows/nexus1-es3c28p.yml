@@ -13,11 +13,13 @@ on:
   push:
     paths:
       - "firmware/esp32-companion/**"
+      - "shared/protocol/**"
       - "site/**"
       - ".github/workflows/nexus1-es3c28p.yml"
   pull_request:
     paths:
       - "firmware/esp32-companion/**"
+      - "shared/protocol/**"
       - ".github/workflows/nexus1-es3c28p.yml"
   workflow_dispatch:
 
@@ -26,6 +28,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Run FM1 Dock SysEx codec tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ishared/protocol shared/protocol/tests/fm1dock_sysex_test.cpp -o /tmp/nexus1-protocol-test
+          /tmp/nexus1-protocol-test
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
