@@ -53,19 +53,7 @@ bool FirmwareHubService::loadCacheLocked() {
   }
 
   auto readAndParse = [&](const char* path, Catalogue& parsed, String& error) -> bool {
-    File file = SD_MMC.open(path, FILE_READ);
-    if (!file) return false;
-    const size_t size = file.size();
-    if (!size || size > kMaxBytes) {
-      file.close();
-      error = "Cached catalogue has invalid size";
-      return false;
-    }
-    String json;
-    json.reserve(size + 1);
-    while (file.available()) json += static_cast<char>(file.read());
-    file.close();
-    return parseCatalogueJson(json, parsed, error);
+    return parseCatalogueFile(path, parsed, error);
   };
 
   String error;
@@ -113,42 +101,26 @@ bool FirmwareHubService::loadEtag(String& etag) const {
   return !etag.isEmpty();
 }
 
-bool FirmwareHubService::saveCache(const String& json, const String& etag) {
+bool FirmwareHubService::promoteCache(const String& etag) {
   if (!sdReady_) return false;
   if (!SD_MMC.exists("/NEXUS")) SD_MMC.mkdir("/NEXUS");
   if (!SD_MMC.exists(kCacheDir)) SD_MMC.mkdir(kCacheDir);
-  File tmp = SD_MMC.open(kTempPath, FILE_WRITE);
-  if (!tmp) return false;
-  const size_t written = tmp.write(reinterpret_cast<const uint8_t*>(json.c_str()), json.length());
-  tmp.flush();
-  tmp.close();
-  if (written != json.length()) {
-    SD_MMC.remove(kTempPath);
-    return false;
-  }
-  // Preserve the last known-good cache until the new file is in place.
+  if (!SD_MMC.exists(kTempPath)) return false;
   const bool hadOld = SD_MMC.exists(kCachePath);
   if (SD_MMC.exists(kBackupPath)) SD_MMC.remove(kBackupPath);
-  if (hadOld && !SD_MMC.rename(kCachePath, kBackupPath)) {
-    SD_MMC.remove(kTempPath);
-    return false;
-  }
+  if (hadOld && !SD_MMC.rename(kCachePath, kBackupPath)) return false;
   if (!SD_MMC.rename(kTempPath, kCachePath)) {
     if (hadOld) SD_MMC.rename(kBackupPath, kCachePath);
-    SD_MMC.remove(kTempPath);
     return false;
   }
   if (hadOld) SD_MMC.remove(kBackupPath);
-  // If the new ETag cannot be stored, discard any old validator. The next
-  // refresh will fetch the full catalogue instead of risking a stale 304.
   if (SD_MMC.exists(kEtagPath)) SD_MMC.remove(kEtagPath);
   if (!etag.isEmpty()) {
     File tag = SD_MMC.open(kEtagPath, FILE_WRITE);
     if (tag) {
-      const size_t tagWritten = tag.write(reinterpret_cast<const uint8_t*>(etag.c_str()), etag.length());
-      tag.flush();
-      tag.close();
-      if (tagWritten != etag.length()) SD_MMC.remove(kEtagPath);
+      const size_t n = tag.write(reinterpret_cast<const uint8_t*>(etag.c_str()), etag.length());
+      tag.flush(); tag.close();
+      if (n != etag.length()) SD_MMC.remove(kEtagPath);
     }
   }
   return true;
@@ -209,7 +181,7 @@ void FirmwareHubService::fetchTask() {
     return;
   }
   http.addHeader("Accept", "application/json");
-  http.addHeader("User-Agent", "NEXUS-1-FirmwareHub/0.3.5 (ESP32-S3)");
+  http.addHeader("User-Agent", "NEXUS-1-FirmwareHub/0.3.6 (ESP32-S3)");
   const char* responseHeaders[] = {"ETag"};
   http.collectHeaders(responseHeaders, 1);
   if (!etag.isEmpty()) http.addHeader("If-None-Match", etag);
@@ -231,46 +203,56 @@ void FirmwareHubService::fetchTask() {
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue exceeds size limit");
     return;
   }
-  String json;
-  json.reserve(length > 0 ? static_cast<size_t>(length) + 1 : 4096);
+  if (!SD_MMC.exists("/NEXUS")) SD_MMC.mkdir("/NEXUS");
+  if (!SD_MMC.exists(kCacheDir)) SD_MMC.mkdir(kCacheDir);
+  if (SD_MMC.exists(kTempPath)) SD_MMC.remove(kTempPath);
+  File out = SD_MMC.open(kTempPath, FILE_WRITE);
+  if (!out) {
+    http.end();
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Cannot create catalogue cache file");
+    return;
+  }
   WiFiClient* stream = http.getStreamPtr();
-  uint8_t chunk[512];
-  bool oversized = false;
+  uint8_t chunk[1024];
+  size_t received = 0;
   uint32_t lastDataAt = millis();
-  const uint32_t fetchStartedAt = lastDataAt;
+  const uint32_t startedAt = lastDataAt;
+  bool failed = false;
   while (http.connected() || (stream && stream->available())) {
-    if (millis() - fetchStartedAt > 30000) break;
-    if (!stream) break;
+    if (!stream || millis() - startedAt > 45000) { failed = true; break; }
     const int available = stream->available();
     if (available > 0) {
       const size_t want = static_cast<size_t>(min(available, static_cast<int>(sizeof(chunk))));
       const size_t got = stream->readBytes(chunk, want);
-      if (json.length() + got > kMaxBytes) {
-        oversized = true;
-        break;
+      if (!got || received + got > kMaxBytes || out.write(chunk, got) != got) {
+        failed = true; break;
       }
-      json.concat(reinterpret_cast<const char*>(chunk), got);
-      lastDataAt = millis();
+      received += got; lastDataAt = millis();
+      if ((received & 0x3FFF) < got)
+        setStateStatus(HubState::Fetching, "Caching catalogue: " + String(received) + " bytes");
     } else {
-      if (millis() - lastDataAt > 10000) break;
+      if (millis() - lastDataAt > 12000) { failed = true; break; }
       vTaskDelay(pdMS_TO_TICKS(10));
     }
   }
-  String newEtag = http.header("ETag");
+  out.flush(); out.close();
+  const String newEtag = http.header("ETag");
   http.end();
-  if (oversized || json.isEmpty() || (length >= 0 && json.length() != static_cast<size_t>(length))) {
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
-                   oversized ? "Catalogue exceeds size limit" : "Incomplete catalogue response");
+  if (failed || !received || (length >= 0 && received != static_cast<size_t>(length))) {
+    SD_MMC.remove(kTempPath);
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue download incomplete; old cache preserved");
     return;
   }
   Catalogue parsed;
   String error;
-  if (!parseCatalogueJson(json, parsed, error)) {
+  if (!parseCatalogueFile(kTempPath, parsed, error)) {
+    SD_MMC.remove(kTempPath);
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue rejected: " + error);
     return;
   }
-  if (!saveCache(json, newEtag)) {
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Parsed online, but SD cache write failed");
+  if (!promoteCache(newEtag)) {
+    SD_MMC.remove(kTempPath);
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue parsed, but SD cache promotion failed");
     return;
   }
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
