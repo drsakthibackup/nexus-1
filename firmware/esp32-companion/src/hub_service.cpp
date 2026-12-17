@@ -295,8 +295,11 @@ void FirmwareHubService::fetchTask() {
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
   HTTPClient http;
-  http.setConnectTimeout(10000);
-  http.setTimeout(10000);
+  // The public catalogue is large (over a thousand records) and some
+  // networks deliver it slowly. Do not treat a normal slow transfer as a
+  // failed download after the old 45-second window.
+  http.setConnectTimeout(20000);
+  http.setTimeout(30000);
   http.setReuse(false);
   http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
   if (!http.begin(client, kCatalogueUrl)) {
@@ -341,20 +344,30 @@ void FirmwareHubService::fetchTask() {
   uint32_t lastDataAt = millis();
   const uint32_t startedAt = lastDataAt;
   bool failed = false;
+  String failureReason;
   while (http.connected() || (stream && stream->available())) {
-    if (!stream || millis() - startedAt > 45000) { failed = true; break; }
+    if (!stream) { failed = true; failureReason = "stream unavailable"; break; }
+    if (millis() - startedAt > 180000) {
+      failed = true; failureReason = "180-second transfer limit"; break;
+    }
     const int available = stream->available();
     if (available > 0) {
       const size_t want = static_cast<size_t>(min(available, static_cast<int>(sizeof(chunk))));
       const size_t got = stream->readBytes(chunk, want);
-      if (!got || received + got > kMaxBytes || out.write(chunk, got) != got) {
-        failed = true; break;
+      if (!got) { failed = true; failureReason = "stream read returned zero"; break; }
+      if (received + got > kMaxBytes) {
+        failed = true; failureReason = "4 MiB safety limit"; break;
+      }
+      if (out.write(chunk, got) != got) {
+        failed = true; failureReason = "SD write failed"; break;
       }
       received += got; lastDataAt = millis();
       if ((received & 0x3FFF) < got)
         setStateStatus(HubState::Fetching, "Caching catalogue: " + String(received) + " bytes");
     } else {
-      if (millis() - lastDataAt > 12000) { failed = true; break; }
+      if (millis() - lastDataAt > 30000) {
+        failed = true; failureReason = "30-second network stall"; break;
+      }
       vTaskDelay(pdMS_TO_TICKS(10));
     }
   }
@@ -363,7 +376,12 @@ void FirmwareHubService::fetchTask() {
   http.end();
   if (failed || !received || (length >= 0 && received != static_cast<size_t>(length))) {
     SD_MMC.remove(kTempPath);
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue download incomplete; old cache preserved");
+    String detail = "Catalogue incomplete: " + String(received) + "/" +
+                    (length >= 0 ? String(length) : String("unknown")) + " bytes";
+    if (!failureReason.isEmpty()) detail += " (" + failureReason + ")";
+    else if (length >= 0 && received != static_cast<size_t>(length)) detail += " (length mismatch)";
+    detail += "; old cache preserved";
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, detail);
     return;
   }
   Catalogue parsed;
