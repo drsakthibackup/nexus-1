@@ -8,7 +8,7 @@ int main() {
   using namespace nexus1::fm1dock;
   const uint8_t sample[] = {0x00, 0x7F, 0x80, 0xFF, 0x11, 0x22, 0x33};
   uint8_t frame[128]{};
-  uint8_t decoded[32]{};
+  uint8_t decoded[96]{};
   Message message{};
 
   const size_t frame_size = encode(0x01, 0x35, sample, sizeof(sample), frame, sizeof(frame));
