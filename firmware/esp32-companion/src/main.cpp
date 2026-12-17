@@ -468,7 +468,7 @@ void onTap(int x,int y){
  if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdTried)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Home){
   if(y>=54&&y<=120){page=Page::Dock;drawPage();return;}
-  if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdTried)checkSD();hubShowSd=true;scanSdFirmwareFiles();drawPage();return;}
+  if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdTried)checkSD();hubShowSd=false;hubScrollIndex=0;drawPage();return;}
   if(y>=130&&y<=188&&x>115&&x<=230){page=Page::SD;if(!sdTried)checkSD();drawPage();return;}
   if(y>=198&&y<=265){page=Page::Settings;drawPage();return;}
  }
