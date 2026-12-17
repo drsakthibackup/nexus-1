@@ -88,7 +88,7 @@ void scanSdFirmwareFolder(const String& folder,uint8_t depth){
 }
 
 bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
- if(firmwareHub.busy())return false;
+ if(firmwareHub.state()==nexus::hub::HubState::Downloading)return false;
  File file=SD_MMC.open(path,FILE_READ);
  if(!file)return false;
  fileSize=static_cast<uint32_t>(file.size());
@@ -114,7 +114,7 @@ bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
 }
 
 void scanSdFirmwareFiles(){
- if(firmwareHub.busy()){sdRescanPending=true;return;}
+ if(firmwareHub.state()==nexus::hub::HubState::Downloading){sdRescanPending=true;return;}
  sdRescanPending=false;
  sdFirmwareFiles.clear();sdFirmwareFolderFound=false;
  if(!sdReady)return;
@@ -681,7 +681,7 @@ void loop(){
    drawPage();
   }
  }
- if(sdRescanPending && !firmwareHub.busy()){
+ if(sdRescanPending && firmwareHub.state()!=nexus::hub::HubState::Downloading){
   scanSdFirmwareFiles();
   if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap)drawPage();
  }
