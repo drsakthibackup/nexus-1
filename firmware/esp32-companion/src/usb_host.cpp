@@ -26,6 +26,8 @@ static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
 static volatile bool midiPresent[CFG_TUH_MIDI] = {};
 static volatile bool fm1Present[CFG_TUH_MIDI] = {};
+static volatile bool massStoragePresent = false;
+static volatile bool fm1RomPresent = false;
 static char currentName[48] = "";
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
 alignas(4) static uint16_t productStrings[CFG_TUH_MIDI][32] = {};
@@ -51,8 +53,10 @@ void updateMidiState() {
     anyMidi = anyMidi || midiPresent[i];
     anyFm1 = anyFm1 || fm1Present[i];
   }
-  if (anyFm1) setState(State::Fm1Found);
+  if (fm1RomPresent) setState(State::Fm1RomFound, "FM1 ROM BOOTLOADER");
+  else if (anyFm1) setState(State::Fm1Found);
   else if (anyMidi) setState(State::MidiFound);
+  else if (massStoragePresent) setState(State::MassStorageFound, "USB MASS STORAGE");
   else if (hostStarted) setState(State::HostReady);
 }
 
@@ -131,6 +135,8 @@ const char* statusText() {
     case State::HostReady: return "USB HOST READY";
     case State::DeviceFound: return "USB DEVICE FOUND";
     case State::MidiFound: return "MIDI DEVICE FOUND";
+    case State::MassStorageFound: return "MASS STORAGE DEVICE";
+    case State::Fm1RomFound: return "FM1 ROM DETECTED";
     case State::Fm1Found: return "FM1 CONNECTED";
     case State::Error: return "USB HOST ERROR";
   }
@@ -159,6 +165,22 @@ void onMidiUnmount(uint8_t index) {
   fm1Present[index] = false;
   updateMidiState();
 }
+
+void onMscMount(uint8_t deviceAddress) {
+  uint16_t vid = 0, pid = 0;
+  massStoragePresent = true;
+  fm1RomPresent = tuh_vid_pid_get(deviceAddress, &vid, &pid) &&
+                  vid == 0x4C4A && pid == 0x8057;
+  setState(fm1RomPresent ? State::Fm1RomFound : State::MassStorageFound,
+           fm1RomPresent ? "FM1 ROM BOOTLOADER" : "USB MASS STORAGE");
+}
+
+void onMscUnmount(uint8_t deviceAddress) {
+  (void)deviceAddress;
+  massStoragePresent = false;
+  fm1RomPresent = false;
+  updateMidiState();
+}
 } // namespace nexus::usb
 
 extern "C" {
@@ -172,6 +194,8 @@ void tuh_midi_mount_cb(uint8_t index, const tuh_midi_mount_cb_t* mount) {
   if (mount) nexus::usb::onMidiMount(index, mount->daddr);
 }
 void tuh_midi_umount_cb(uint8_t index) { nexus::usb::onMidiUnmount(index); }
+void tuh_msc_mount_cb(uint8_t deviceAddress) { nexus::usb::onMscMount(deviceAddress); }
+void tuh_msc_umount_cb(uint8_t deviceAddress) { nexus::usb::onMscUnmount(deviceAddress); }
 void tuh_midi_rx_cb(uint8_t index, uint32_t) {
   if (index >= CFG_TUH_MIDI) return;
   uint8_t packets[64];
