@@ -27,7 +27,7 @@ class FirmwareHubService {
   void fetchTask();
   bool loadCacheLocked();
   void setStateStatus(HubState state, const String& status);
-  bool saveCache(const String& json, const String& etag);
+  bool promoteCache(const String& etag);
   bool loadEtag(String& etag) const;
 
   mutable SemaphoreHandle_t mutex_ = nullptr;
