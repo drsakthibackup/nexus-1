@@ -377,6 +377,10 @@ void FirmwareHubService::downloadTask() {
         lastUiProgress = written;
         setStateStatus(HubState::Downloading, "Downloading " + String(written) + "/" + String(entry.size) + " bytes");
       }
+      // The catalogue supplies the exact package length. Once that many bytes
+      // have arrived, do not wait for a keep-alive server to close its socket.
+      // The on-disk size and SHA-256 checks below remain the acceptance gate.
+      if (written == entry.size) break;
     } else {
       if (millis() - lastDataAt > 20000) { failed = true; break; }
       vTaskDelay(pdMS_TO_TICKS(10));
