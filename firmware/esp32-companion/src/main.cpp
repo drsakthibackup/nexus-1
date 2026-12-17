@@ -311,7 +311,7 @@ void drawHubDetail(){
   info("FILE SIZE",String(selectedSdFirmwareSize)+" bytes");
   info("DEVICE ID",selectedSdFirmwareProduct);
   info("HEADER",selectedSdFirmwareValid?"PARSED":"NOT RECOGNISED");
-  info("LOCATION",selectedSdFirmwarePath);
+  info("COMPATIBILITY","NOT CHECKED");
  }else{
   info("AUTHOR",selectedHubEntry.author);
   info("VERSION",selectedHubEntry.version);
