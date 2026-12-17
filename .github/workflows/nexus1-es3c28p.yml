@@ -78,8 +78,8 @@ jobs:
           After flashing, open serial monitor at 115200 baud.
           USB host mode is enabled. NEXUS-1 scans for USB-MIDI devices and identifies FM1 devices from their product descriptor.
           For a matching FM1 device running compatible fm1-dock firmware, NEXUS-1 sends one read-only SysEx HELLO request and validates the matching HELLO response. The Hardware Test page reports the read-only session status.
-          No MIDI performance/control messages, preset/module listing, firmware package download, firmware transfer, engine deployment, or FM1 write/delete/activation commands are performed by this build.
-          The Firmware Hub refreshes and caches catalogue metadata only; it does not download firmware packages.
+          No MIDI performance/control routing, preset/module listing, FM1 RAM-menu loading, firmware installation/backup/restore, engine deployment, or FM1 flash/write/delete/activation commands are performed by this build. The Hub's package download only saves a size- and SHA-256-verified .fwsc file to SD; it does not install it.
+          The Firmware Hub refreshes and caches the HTTPS catalogue, lists local .fwsc packages, and supports a separate verified package download to /fm1/. Downloads are checked for HTTPS URL, safe .fwsc filename, catalogue size, exact byte count, and SHA-256 before promotion from a .part file. Downloading does not install or flash the FM1.
           USB CDC serial may stop when host mode starts; use the on-screen status indicators.
           EOF
           cat > "$OUT/BUILD-MANIFEST.txt" <<EOF
@@ -90,8 +90,8 @@ jobs:
           CI build commit (GITHUB_SHA): ${GITHUB_SHA}
           Source commit: ${SOURCE_COMMIT}
           Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, and read-only fm1-dock HELLO request/response validation
-          Firmware Hub scope: HTTPS catalogue metadata refresh and SD-card catalogue cache; no firmware package downloads
-          Not implemented: MIDI performance/control routing, preset/module listing, live MIDI monitor/transmit, firmware transfer/deployment, or FM1 write/delete/activation operations
+          Firmware Hub scope: HTTPS catalogue refresh/cache, local .fwsc indexing, and verified package download to SD; no FM1 installation/flash
+          Not implemented: MIDI performance/control routing, preset/module listing, live MIDI monitor/transmit, FM1 RAM-menu loading, firmware installation/backup/restore, or FM1 flash/write/delete/activation operations
           Protocol compatibility: read-only HELLO requires compatible fm1-dock firmware on the FM1
           USB host hardware validation: NOT PERFORMED by CI
           FM1 HELLO hardware validation: NOT PERFORMED by CI
