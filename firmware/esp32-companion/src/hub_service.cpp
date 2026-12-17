@@ -5,6 +5,8 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
+#include <mbedtls/sha256.h>
+#include <ctype.h>
 
 namespace nexus {
 namespace hub {
@@ -278,10 +280,21 @@ void FirmwareHubService::fetchTask() {
 bool FirmwareHubService::download(const FirmwareEntry& entry) {
   if (!sdReady_) { setStateStatus(state(), "SD card required to save firmware"); return false; }
   if (WiFi.status() != WL_CONNECTED) { setStateStatus(state(), "Connect Wi-Fi before downloading"); return false; }
+  bool safeName = !entry.fileName.isEmpty() && entry.fileName.length() <= 96;
+  for (size_t i = 0; safeName && i < entry.fileName.length(); ++i) {
+    const char c = entry.fileName[i];
+    safeName = (isalnum(static_cast<unsigned char>(c)) || c == '.' || c == '_' || c == '-');
+  }
+  String expectedHash = entry.sha256;
+  expectedHash.toLowerCase();
+  bool validHash = expectedHash.length() == 64;
+  for (size_t i = 0; validHash && i < expectedHash.length(); ++i) {
+    const char c = expectedHash[i];
+    validHash = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+  }
   if (entry.packageUrl.isEmpty() || !entry.packageUrl.startsWith("https://") ||
-      entry.fileName.isEmpty() || entry.fileName.indexOf("..") >= 0 ||
-      entry.size == 0 || entry.size > 16UL * 1024UL * 1024UL ||
-      entry.sha256.length() != 64) {
+      !safeName || !entry.fileName.endsWith(".fwsc") ||
+      entry.size == 0 || entry.size > 16UL * 1024UL * 1024UL || !validHash) {
     setStateStatus(state(), "Firmware metadata failed safety checks"); return false;
   }
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
@@ -315,6 +328,11 @@ void FirmwareHubService::downloadTask() {
   if (!SD_MMC.exists("/fm1")) SD_MMC.mkdir("/fm1");
   const String finalPath = String("/fm1/") + entry.fileName;
   const String tempPath = finalPath + ".part";
+  if (SD_MMC.exists(finalPath)) {
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed,
+                   "Package already exists on SD; existing file preserved");
+    return;
+  }
   if (SD_MMC.exists(tempPath)) SD_MMC.remove(tempPath);
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
@@ -364,19 +382,49 @@ void FirmwareHubService::downloadTask() {
     SD_MMC.remove(tempPath);
     setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Download incomplete; temporary file removed"); return;
   }
-  setStateStatus(HubState::Downloading, "Verifying downloaded package...");
+  setStateStatus(HubState::Downloading, "Verifying SHA-256...");
   File verify = SD_MMC.open(tempPath, FILE_READ);
   if (!verify || verify.size() != entry.size) {
     if (verify) verify.close();
     SD_MMC.remove(tempPath);
     setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Downloaded package size check failed"); return;
   }
-  // SHA-256 verification is required before promoting the temporary file.
-  // The device's existing SHA implementation is not yet exposed to this service;
-  // keep the file quarantined rather than treating an unverified package as installable.
+  mbedtls_sha256_context sha;
+  mbedtls_sha256_init(&sha);
+  int shaResult = mbedtls_sha256_starts_ret(&sha, 0);
+  uint8_t hashBuffer[1024];
+  while (shaResult == 0 && verify.available()) {
+    const int got = verify.read(hashBuffer, sizeof(hashBuffer));
+    if (got <= 0) { shaResult = -1; break; }
+    shaResult = mbedtls_sha256_update_ret(&sha, hashBuffer, static_cast<size_t>(got));
+    vTaskDelay(1);
+  }
+  uint8_t digest[32] = {};
+  if (shaResult == 0) shaResult = mbedtls_sha256_finish_ret(&sha, digest);
+  mbedtls_sha256_free(&sha);
   verify.close();
-  SD_MMC.remove(tempPath);
-  setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Download received, but SHA-256 verifier is not wired in yet; file discarded safely");
+  if (shaResult != 0) {
+    SD_MMC.remove(tempPath);
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "SHA-256 calculation failed; temporary file removed"); return;
+  }
+  static const char hex[] = "0123456789abcdef";
+  String actualHash;
+  actualHash.reserve(64);
+  for (uint8_t byte : digest) {
+    actualHash += hex[(byte >> 4) & 0x0F];
+    actualHash += hex[byte & 0x0F];
+  }
+  String expectedHash = entry.sha256;
+  expectedHash.toLowerCase();
+  if (actualHash != expectedHash) {
+    SD_MMC.remove(tempPath);
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "SHA-256 mismatch; package rejected"); return;
+  }
+  if (!SD_MMC.rename(tempPath, finalPath)) {
+    SD_MMC.remove(tempPath);
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Verified, but could not save final package"); return;
+  }
+  setStateStatus(HubState::Ready, "Verified package saved: /fm1/" + entry.fileName);
 }
 
 HubState FirmwareHubService::state() const {
