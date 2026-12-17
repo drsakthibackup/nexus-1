@@ -44,7 +44,8 @@ bool containsFm1(const char* value) {
   char lower[48];
   strlcpy(lower, value ? value : "", sizeof(lower));
   for (char* p = lower; *p; ++p) *p = (char)tolower((unsigned char)*p);
-  return strstr(lower, "fm-1") || strstr(lower, "fm1") || strstr(lower, "m-vave");
+  return strstr(lower, "fm-1") || strstr(lower, "fm1") || strstr(lower, "m-vave") ||
+         strstr(lower, "felucca") || strstr(lower, "harbor");
 }
 
 void updateMidiState() {
