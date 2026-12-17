@@ -186,17 +186,31 @@ void WifiService::poll() {
         Serial.println("[NEXUS][WiFi] connected; credentials saved");
       }
       pendingPassword_ = "";
+      retryDelayMs_ = 3000;
+      retryAt_ = 0;
       Serial.printf("[NEXUS][WiFi] IP=%s RSSI=%d\n",
                     WiFi.localIP().toString().c_str(), WiFi.RSSI());
     }
     return;
   }
 
+  if (state_ == WifiState::Failed) {
+    // Keep the station enabled and retry saved credentials with backoff.
+    if (ssid_.isEmpty() || pendingPassword_.isEmpty() || now < retryAt_) return;
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(true);
+    connectStartedAt_ = now;
+    state_ = WifiState::Connecting;
+    const wl_status_t retryStatus = WiFi.begin(ssid_.c_str(), pendingPassword_.c_str());
+    Serial.printf("[NEXUS][WiFi] automatic retry requested (begin=%d, next backoff=%lu ms)\n",
+                  static_cast<int>(retryStatus),
+                  static_cast<unsigned long>(retryDelayMs_));
+    return;
+  }
   if (state_ != WifiState::Connecting) return;
 
   if (status == WL_CONNECT_FAILED || status == WL_NO_SSID_AVAIL ||
       now - connectStartedAt_ >= CONNECT_TIMEOUT_MS) {
-    // Snapshot the radio's reason before cleanup can emit a local disconnect event.
     disconnectReason_ = lastDisconnectReason;
     failureStationEvent_ = lastWifiStaEvent;
     failureStatus_ = static_cast<int>(status);
@@ -206,11 +220,11 @@ void WifiService::poll() {
                   static_cast<unsigned>(failureStationEvent_),
                   disconnectReason_,
                   describeDisconnect(disconnectReason_).c_str());
-    WiFi.setAutoReconnect(false);
-    WiFi.disconnect(true, false);
-    WiFi.mode(WIFI_OFF);
-    pendingPassword_ = "";
+    WiFi.setAutoReconnect(true);
+    WiFi.disconnect(false, false);
     state_ = WifiState::Failed;
+    retryAt_ = now + retryDelayMs_;
+    retryDelayMs_ = min<uint32_t>(retryDelayMs_ * 2, 60000);
   }
 }
 
