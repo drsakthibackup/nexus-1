@@ -55,7 +55,8 @@ uint32_t touchReads=0;
 String sdMessage="Not checked";
 uint64_t sdTotal=0, sdUsed=0;
 uint16_t hubScrollIndex=0;
-bool hubShowSd=true;
+bool hubShowSd=false;
+bool hubAutoFetchAttempted=false;
 std::vector<String> sdFirmwareFiles;
 nexus::hub::FirmwareEntry selectedHubEntry;
 String selectedSdFirmwarePath;
@@ -422,7 +423,8 @@ void drawWifi(){
   return;
  }
  panel(10,83,220,25,PANEL2);
- label("NETWORK: "+wifiSsid.substring(0,23),15,91,1,WHITE,PANEL2);
+ String shownSsid=wifiSsid.isEmpty()?wifiService.ssid():wifiSsid;
+ label("NETWORK: "+shownSsid.substring(0,23),15,91,1,WHITE,PANEL2);
  panel(10,112,220,25,wifiField==WifiField::Password?ACCENT:PANEL2);
  String passwordDisplay = wifiShowPassword ? wifiPassword : "";
  if (!wifiShowPassword) {
@@ -502,7 +504,7 @@ void onTap(int x,int y){
  }
 
  if(page==Page::Hub){
-  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();drawPage();return;}
+  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();else if(!firmwareHub.hasCache()&&wifiService.connected()&&!firmwareHub.busy()){hubAutoFetchAttempted=true;firmwareHub.refresh(true);}drawPage();return;}
   if(y>=158&&y<224){
    const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-158)/22);
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
@@ -525,7 +527,7 @@ void onTap(int x,int y){
    drawPage();return;
   }
   if(y>=254&&y<276){
-   if(x<120){if(hubShowSd)scanSdFirmwareFiles();else firmwareHub.refresh(wifiService.connected());}
+   if(x<120){if(hubShowSd)scanSdFirmwareFiles();else{hubAutoFetchAttempted=true;firmwareHub.refresh(wifiService.connected());}}
    else{hubShowSd=!hubShowSd;hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();}
    drawPage();return;
   }
@@ -661,6 +663,10 @@ void loop(){
  }
  if((page==Page::Dock || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
+ if(page==Page::Hub && !hubShowSd && !hubAutoFetchAttempted && !firmwareHub.hasCache() && wifiService.connected() && !firmwareHub.busy()){
+  hubAutoFetchAttempted=true;
+  firmwareHub.refresh(true);
+ }
  if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap){
   static String previousHubStatus="";
   String currentHubStatus=firmwareHub.status();
