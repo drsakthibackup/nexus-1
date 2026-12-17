@@ -222,10 +222,6 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
   return true;
 }
 
-}  // namespace hub
-}  // namespace nexus
-
-
 bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
  out.clear(); error="";
  File file=SD_MMC.open(path,FILE_READ);
@@ -280,3 +276,6 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
  if(out.firmwares.empty()){error="Catalogue parsed, but no FM-1 packages passed metadata validation.";return false;}
  return true;
 }
+
+}  // namespace hub
+}  // namespace nexus
