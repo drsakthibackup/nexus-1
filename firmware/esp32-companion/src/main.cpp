@@ -692,7 +692,7 @@ void loop(){
  if((page==Page::Dock || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
  wifiService.poll();
  if(page==Page::Hub && !hubShowSd && sdReady && wifiService.connected() && !firmwareHub.busy() &&
-    (firmwareHub.state()==nexus::hub::HubState::Empty || firmwareHub.state()==nexus::hub::HubState::Failed) &&
+    (firmwareHub.state()==nexus::hub::HubState::Empty || firmwareHub.state()==nexus::hub::HubState::Cached || firmwareHub.state()==nexus::hub::HubState::Failed) &&
     millis()-lastHubAutoFetchAt>=15000){
   lastHubAutoFetchAt=millis();
   firmwareHub.refresh(true);
