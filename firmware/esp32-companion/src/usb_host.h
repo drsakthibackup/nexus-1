@@ -3,6 +3,7 @@
 namespace nexus::usb {
 enum class State : uint8_t { Waiting, Starting, HostReady, DeviceFound, MidiFound, MassStorageFound, Fm1RomFound, Fm1Found, Error };
 void begin();
+bool requestHost();
 void poll();
 State state();
 const char* statusText();
