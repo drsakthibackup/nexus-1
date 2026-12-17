@@ -227,15 +227,21 @@ void drawDock(){
  if(dockStatus.length()>30)dockStatus=dockStatus.substring(0,30);
  label(dockStatus,18,199,1,nexus::dock::helloValid()?GREEN:AMBER);
  panel(10,232,220,38,PANEL2);
- if(rom){
-  label("ROM DETECTION ONLY",18,240,1,AMBER,PANEL2);
+ if(nexus::usb::state()==nexus::usb::State::Waiting){
+  label("USB CDC READY FOR FLASHING",18,239,1,GREEN,PANEL2);
+  label("TAP TO START FM1 USB HOST",18,254,1,ACCENT,PANEL2);
+ }else if(nexus::usb::state()==nexus::usb::State::Starting){
+  label("STARTING USB HOST...",18,239,1,AMBER,PANEL2);
+  label("USB CDC will be released",18,254,1,WHITE,PANEL2);
+ }else if(rom){
+  label("ROM DETECTION ONLY",18,239,1,AMBER,PANEL2);
   label("RAM launch is not enabled",18,254,1,WHITE,PANEL2);
  }else if(nexus::dock::helloValid()){
   label("HELLO VERIFIED",18,238,1,GREEN,PANEL2);
-  label("Protocol "+String(nexus::dock::protocolVersion())+"  ABI "+String(nexus::dock::abiVersion())+"  Modules "+String(nexus::dock::moduleCount()),18,254,1,WHITE,PANEL2);
+  label("Protocol "+String(nexus::dock::protocolVersion())+" ABI "+String(nexus::dock::abiVersion()),18,254,1,WHITE,PANEL2);
  }else{
-  label("SAFE MODE",18,240,1,AMBER,PANEL2);
-  label("No install / flash actions available",18,254,1,WHITE,PANEL2);
+  label("USB HOST ACTIVE",18,239,1,ACCENT,PANEL2);
+  label("No FM1 device detected yet",18,254,1,WHITE,PANEL2);
  }
  panel(10,276,220,30,ACCENT);
  label("BROWSE FIRMWARE PACKAGES",25,286,1,TFT_BLACK,ACCENT);
@@ -491,6 +497,13 @@ void onTap(int x,int y){
   page=Page::SD;if(!sdTried)checkSD();drawPage();return;
  }
  if(page==Page::SD&&y>=244){checkSD();scanSdFirmwareFiles();drawPage();return;}
+ if(page==Page::Dock && y>=232 && y<272){
+  if(nexus::usb::state()==nexus::usb::State::Waiting){
+   const bool requested=nexus::usb::requestHost();
+   Serial.printf("[NEXUS][USB] host activation requested: %s\\n",requested?"yes":"no");
+  }
+  drawPage();return;
+ }
  if(page==Page::Dock && y>=276 && y<310){
   page=Page::Swap;
   hubScrollIndex=0;
