@@ -66,6 +66,11 @@ bool writeIndexCache(const Catalogue& catalogue) {
   return true;
 }
 
+bool isFm1IndexProduct(const String& product) {
+  return product.startsWith("FM-1_") || product.equalsIgnoreCase("FM-1") ||
+         product.startsWith("ota-FM-1_");
+}
+
 bool isValidIndexHash(const String& value) {
   if(value.length()!=64) return false;
   for(size_t i=0;i<value.length();++i){
@@ -104,7 +109,7 @@ bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
     e.size=static_cast<uint32_t>(strtoul(fields[11].c_str(),nullptr,10));
     const uint8_t flags=static_cast<uint8_t>(strtoul(fields[12].c_str(),nullptr,10));
     e.beta=flags&1;e.stock=flags&2;e.keyboard=flags&4;e.mouse=flags&8;
-    if(e.name.isEmpty() || !e.packageUrl.startsWith("https://") || !isFm1Product(e.product) ||
+    if(e.name.isEmpty() || !e.packageUrl.startsWith("https://") || !isFm1IndexProduct(e.product) ||
        e.fileName.isEmpty() || e.fileName.indexOf("..")>=0 || !e.size || !isValidIndexHash(e.sha256)){
       file.close();catalogue.clear();error="Local index contains invalid firmware metadata.";return false;
     }
@@ -179,11 +184,12 @@ bool FirmwareHubService::loadCacheLocked() {
     // Retain the backup until it has itself passed full catalogue validation.
     String backupError;
     Catalogue backup;
-    if (readAndParse(kBackupPath, backup, backupError)) {
+    if (parseCatalogueFile(kBackupPath, backup, backupError)) {
       if (SD_MMC.exists(kCachePath)) SD_MMC.remove(kCachePath);
       if (SD_MMC.rename(kBackupPath, kCachePath)) {
         parsed = backup;
         loaded = true;
+        writeIndexCache(parsed);
         error = "";
       } else {
         error = "Backup is valid but could not be restored";
