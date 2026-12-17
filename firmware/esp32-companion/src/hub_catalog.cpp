@@ -1,6 +1,7 @@
 #include "hub_catalog.h"
 
 #include <ArduinoJson.h>
+#include <SD_MMC.h>
 #include <algorithm>
 
 namespace nexus {
@@ -86,6 +87,28 @@ void configureFilter(JsonDocument& filter) {
 }
 
 }  // namespace
+
+
+namespace {
+class HubJsonReader {
+ public:
+  explicit HubJsonReader(File& f): f_(f) {}
+  int read(){ if(back_>=0){int c=back_;back_=-1;return c;} return f_.read(); }
+  size_t readBytes(char* b,size_t n){size_t k=0;while(k<n){int c=read();if(c<0)break;b[k++]=static_cast<char>(c);}return k;}
+  void unread(int c){back_=c;}
+  int next(){int c;do{c=read();}while(c==' '||c=='\n'||c=='\r'||c=='\t');return c;}
+ private: File& f_; int back_=-1;
+};
+void entryFilter(JsonDocument& f){
+ const char* keys[]={"id","kind","name","author","what","version","date","pkg","file","product","sha256","size","beta","stock"};
+ for(const char* k:keys) f[k]=true;
+ f["hid"]["keyboard"]=true; f["hid"]["mouse"]=true;
+}
+bool jsonKey(HubJsonReader& in,String& key){
+ if(in.read()!='"')return false; key="";
+ for(;;){int c=in.read();if(c<0)return false;if(c=='"')return true;if(c=='\\'){c=in.read();if(c<0)return false;}key+=static_cast<char>(c);}
+}
+}
 
 void Catalogue::clear() {
   updated = "";
@@ -201,3 +224,59 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
 
 }  // namespace hub
 }  // namespace nexus
+
+
+bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
+ out.clear(); error="";
+ File file=SD_MMC.open(path,FILE_READ);
+ if(!file || !file.size() || file.size()>MAX_CATALOGUE_BYTES){if(file)file.close();error="Catalogue file has invalid size.";return false;}
+ HubJsonReader in(file);
+ if(in.next()!='{'){file.close();error="Catalogue root must be a JSON object.";return false;}
+ JsonDocument filter,skipFilter; entryFilter(filter); skipFilter.set(false);
+ uint16_t ordinal=0;
+ auto append=[&](const String& key,JsonObjectConst obj,bool stock)->bool{
+  FirmwareEntry e;
+  if(!readEntry(key,obj,e)){++out.rejectedEntries;return true;}
+  if(stock){e.stock=true;e.name="M-VAVE stock";if(e.product.startsWith("FM-1_"))e.name+=String(" V")+e.product.substring(5);e.author="M-VAVE";e.kind="stock";}
+  if(out.firmwares.size()>=MAX_FIRMWARE_ENTRIES)return false;
+  out.firmwares.push_back(e);return true;
+ };
+ bool ok=true;
+ for(;;){
+  int c=in.next(); if(c=='}')break;
+  if(c!='"'){error="Invalid catalogue object key.";ok=false;break;}
+  in.unread(c);String key;
+  if(!jsonKey(in,key)||in.next()!=':'){error="Invalid catalogue key/value pair.";ok=false;break;}
+  c=in.next();
+  if(key=="firmwares" && c=='['){
+   for(;;){
+    c=in.next();if(c==']')break;if(c==',')continue;
+    if(c!='{'){error="Invalid firmware record.";ok=false;break;}
+    in.unread(c);JsonDocument doc;
+    if(deserializeJson(doc,in,DeserializationOption::Filter(filter))){error="Firmware record JSON is invalid.";ok=false;break;}
+    JsonObjectConst obj=doc.as<JsonObjectConst>();
+    if(isFm1Product(String(obj["product"]|""))&&!append(String(obj["id"]|ordinal),obj,false)){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
+    ++ordinal;
+   }
+   if(!ok)break;
+  }else if(key=="updated" && c=='"'){
+   in.unread(c);JsonDocument doc;
+   if(deserializeJson(doc,in)) {error="Invalid catalogue update date.";ok=false;break;}
+   out.updated=doc.as<String>();
+  }else if(c=='{'){
+   in.unread(c);JsonDocument doc;
+   if(deserializeJson(doc,in,DeserializationOption::Filter(filter))){error="Catalogue record JSON is invalid.";ok=false;break;}
+   JsonObjectConst obj=doc.as<JsonObjectConst>();
+   if(isFm1Product(String(obj["product"]|""))&&!append(key,obj,key=="stock")){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
+  }else{
+   in.unread(c);JsonDocument ignored;
+   if(deserializeJson(ignored,in,DeserializationOption::Filter(skipFilter))){error="Invalid catalogue field.";ok=false;break;}
+  }
+  c=in.next();if(c=='}')break;if(c!=','){error="Invalid catalogue separator.";ok=false;break;}
+ }
+ file.close();
+ if(!ok)return false;
+ std::sort(out.firmwares.begin(),out.firmwares.end(),[](const FirmwareEntry&a,const FirmwareEntry&b){if(a.name.equalsIgnoreCase(b.name))return a.version.compareTo(b.version)<0;return a.name.compareTo(b.name)<0;});
+ if(out.firmwares.empty()){error="Catalogue parsed, but no FM-1 packages passed metadata validation.";return false;}
+ return true;
+}
