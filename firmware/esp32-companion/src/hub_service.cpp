@@ -200,13 +200,14 @@ void FirmwareHubService::fetchTask() {
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
   HTTPClient http;
-  http.setConnectTimeout(12000);
-  http.setTimeout(15000);
+  http.setConnectTimeout(6000);
+  http.setTimeout(8000);
   if (!http.begin(client, kCatalogueUrl)) {
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Could not start HTTPS request");
     return;
   }
   http.addHeader("Accept", "application/json");
+  http.addHeader("User-Agent", "NEXUS-1-FirmwareHub/0.3.5 (ESP32-S3)");
   const char* responseHeaders[] = {"ETag"};
   http.collectHeaders(responseHeaders, 1);
   if (!etag.isEmpty()) http.addHeader("If-None-Match", etag);
@@ -247,7 +248,7 @@ void FirmwareHubService::fetchTask() {
       json.concat(reinterpret_cast<const char*>(chunk), got);
       lastDataAt = millis();
     } else {
-      if (millis() - lastDataAt > 15000) break;
+      if (millis() - lastDataAt > 8000) break;
       vTaskDelay(pdMS_TO_TICKS(10));
     }
   }
