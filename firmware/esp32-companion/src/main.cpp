@@ -310,7 +310,7 @@ void drawHubDetail(){
   info("SOURCE","SD CARD");
   info("FILE SIZE",String(selectedSdFirmwareSize)+" bytes");
   info("DEVICE ID",selectedSdFirmwareProduct);
-  info("PACKAGE",selectedSdFirmwareValid?"FM1 PACKAGE HEADER OK":"UNRECOGNISED / INVALID");
+  info("HEADER",selectedSdFirmwareValid?"PARSED":"NOT RECOGNISED");
   info("LOCATION",selectedSdFirmwarePath);
  }else{
   info("AUTHOR",selectedHubEntry.author);
@@ -330,7 +330,7 @@ void drawHubDetail(){
   panel(86,250,144,22,sdDeleteArmed?AMBER:PANEL2);
   label(sdDeleteArmed?"TAP TO CONFIRM":"DELETE FROM SD",sdDeleteArmed?99:101,257,1,sdDeleteArmed?TFT_BLACK:WHITE,sdDeleteArmed?AMBER:PANEL2);
   panel(10,224,220,20,PANEL);
-  label("FLASH: DOCK INSTALL NOT VERIFIED YET",22,230,1,AMBER,PANEL);
+  label("INSTALL: NOT AVAILABLE YET",22,230,1,AMBER,PANEL);
  }else{
   panel(86,250,144,22,PANEL2);label("DOWNLOAD TO SD",99,257,1,WHITE,PANEL2);
  }
