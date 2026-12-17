@@ -31,7 +31,7 @@ void consumeByte(uint8_t b) {
   nexus1::fm1dock::Message message{};
   const auto result = nexus1::fm1dock::decode(rx, rxSize, decoded, sizeof(decoded), message);
   if (result != nexus1::fm1dock::DecodeResult::Ok || message.command != 0x01 ||
-      message.sequence != sequence || message.payload_size < 7) {
+      message.sequence != sequence || message.payload_size < 44) {
     phase = Phase::Rejected;
     rxSize = 0;
     return;
