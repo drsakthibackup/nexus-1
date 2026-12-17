@@ -465,11 +465,11 @@ void drawPage(){
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdTried)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
+ if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdReady)checkSD();if(page==Page::SD|| (page==Page::Hub&&hubShowSd))scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Home){
   if(y>=54&&y<=120){page=Page::Dock;drawPage();return;}
-  if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdTried)checkSD();hubShowSd=false;hubScrollIndex=0;drawPage();return;}
-  if(y>=130&&y<=188&&x>115&&x<=230){page=Page::SD;if(!sdTried)checkSD();drawPage();return;}
+  if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdReady)checkSD();hubShowSd=false;hubScrollIndex=0;drawPage();return;}
+  if(y>=130&&y<=188&&x>115&&x<=230){page=Page::SD;if(!sdReady)checkSD();scanSdFirmwareFiles();drawPage();return;}
   if(y>=198&&y<=265){page=Page::Settings;drawPage();return;}
  }
  if(page==Page::Tests&&y>=105&&y<=225){
@@ -477,7 +477,7 @@ void onTap(int x,int y){
   if(y<188){page=Page::XY;drawPage();return;}
   page=Page::SD;if(!sdTried)checkSD();drawPage();return;
  }
- if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
+ if(page==Page::SD&&y>=244){checkSD();scanSdFirmwareFiles();drawPage();return;}
  if(page==Page::Dock && y>=276 && y<310){
   page=Page::Swap;
   hubScrollIndex=0;
