@@ -124,7 +124,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 DOCK";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -199,7 +199,7 @@ void drawHome(){
  label(String("Touch: ")+(touchBusSeen?"READY":"CHECK")+"   XY PAD",20,246,1,touchBusSeen?GREEN:AMBER);
 }
 void drawDock(){
- panel(10,54,220,42);label("FM1 DOCK",20,68,2,ACCENT);
+ panel(10,54,220,42);label("FM1 SWAP",20,68,2,ACCENT);
  panel(10,104,220,55,PANEL2);
  label("DEVICE CONNECTION",18,115,1,MUTED,PANEL2);
  const auto state=nexus::usb::state();
