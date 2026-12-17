@@ -267,10 +267,10 @@ void drawHubDetail(){
   info("SIZE",String(selectedHubEntry.size)+" bytes");
   info("SHA256",selectedHubEntry.sha256.substring(0,16)+"...");
  }
- if(!selectedSdFirmwarePath.length()&&!selectedHubEntry.description.isEmpty()){
-  String d=selectedHubEntry.description;
-  if(d.length()>62)d=d.substring(0,62)+"...";
-  label(d,16,218,1,MUTED,BG);
+ if(!selectedSdFirmwarePath.length()){
+  String status=firmwareHub.status();
+  if(status.length()>35)status=status.substring(0,35);
+  label(status,16,218,1,firmwareHub.state()==nexus::hub::HubState::Failed?AMBER:MUTED,BG);
  }
  panel(10,250,68,22,PANEL2);label("BACK",29,257,1,ACCENT,PANEL2);
  if(selectedSdFirmwarePath.length()){
@@ -460,6 +460,11 @@ void onTap(int x,int y){
     selectedSdFirmwarePath="";sdDeleteArmed=false;scanSdFirmwareFiles();page=Page::Hub;
     Serial.println("[NEXUS][Hub] SD firmware deleted");
    }else{sdDeleteArmed=false;Serial.println("[NEXUS][Hub] SD firmware delete failed");}
+   drawPage();return;
+  }
+  if(!selectedSdFirmwarePath.length()&&y>=248&&y<276&&x>=86){
+   const bool started=firmwareHub.download(selectedHubEntry);
+   Serial.printf("[NEXUS][Hub] download request: %s\n",started?"started":"rejected");
    drawPage();return;
   }
  }
