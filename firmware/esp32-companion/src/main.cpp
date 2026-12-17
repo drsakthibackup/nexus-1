@@ -222,6 +222,8 @@ void drawDock(){
   label("SAFE MODE",18,240,1,AMBER,PANEL2);
   label("No install / flash actions available",18,254,1,WHITE,PANEL2);
  }
+ panel(10,276,220,30,ACCENT);
+ label("BROWSE FIRMWARE PACKAGES",25,286,1,TFT_BLACK,ACCENT);
 }
 
 void drawTests(){
@@ -456,6 +458,14 @@ void onTap(int x,int y){
   page=Page::SD;if(!sdTried)checkSD();drawPage();return;
  }
  if(page==Page::SD&&y>=244){checkSD();drawPage();return;}
+ if(page==Page::Dock && y>=276 && y<310){
+  page=Page::Hub;
+  hubShowSd=true;
+  hubScrollIndex=0;
+  scanSdFirmwareFiles();
+  drawPage();
+  return;
+ }
  if(page==Page::Hub){
   if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();drawPage();return;}
   if(y>=158&&y<224){
