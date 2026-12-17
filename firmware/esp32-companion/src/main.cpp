@@ -114,7 +114,9 @@ bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
 }
 
 void scanSdFirmwareFiles(){
- if(firmwareHub.state()==nexus::hub::HubState::Downloading){sdRescanPending=true;return;}
+ // Catalogue fetches and package downloads share SD_MMC; defer enumeration
+ // until the background Hub task releases the filesystem.
+ if(firmwareHub.busy()){sdRescanPending=true;return;}
  sdRescanPending=false;
  sdFirmwareFiles.clear();sdFirmwareFolderFound=false;
  if(!sdReady)return;
@@ -173,9 +175,20 @@ bool touchRead(int& x,int& y){
  return true;
 }
 void checkSD(){
- if(firmwareHub.busy()){sdMessage="Hub operation active; retry after it finishes";return;}
- sdTried=true;sdReady=false;sdMessage="Mounting card...";
- SD_MMC.end();
+ sdTried=true;
+ // Keep a healthy mounted card alive; remounting on every screen visit can
+ // interrupt the Hub cache and local firmware browser.
+ if(sdReady && SD_MMC.cardType()!=CARD_NONE){
+  sdTotal=SD_MMC.totalBytes();sdUsed=SD_MMC.usedBytes();
+  sdMessage="Card mounted";
+  return;
+ }
+ if(firmwareHub.busy()){
+  sdMessage="Hub operation active; SD mount queued";
+  sdRescanPending=true;
+  return;
+ }
+ sdReady=false;sdMessage="Mounting card...";
  SD_MMC.setPins(SD_CLK,SD_CMD,SD_D0,SD_D1,SD_D2,SD_D3);
  sdReady=SD_MMC.begin("/sdcard",false);
  if(!sdReady){
@@ -185,7 +198,7 @@ void checkSD(){
  if(sdReady){
   sdTotal=SD_MMC.totalBytes();sdUsed=SD_MMC.usedBytes();
   sdMessage=String(SD_MMC.cardType()==CARD_NONE?"No card":"Card mounted");
-  firmwareHub.begin(sdReady);
+  firmwareHub.begin(true);
  }else sdMessage="Mount failed / no card";
  Serial.printf("[NEXUS] SD: %s\n",sdMessage.c_str());
 }
@@ -681,7 +694,8 @@ void loop(){
    drawPage();
   }
  }
- if(sdRescanPending && firmwareHub.state()!=nexus::hub::HubState::Downloading){
+ if(sdRescanPending && !firmwareHub.busy()){
+  if(!sdReady)checkSD();
   scanSdFirmwareFiles();
   if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap)drawPage();
  }
