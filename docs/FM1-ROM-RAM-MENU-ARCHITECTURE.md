@@ -1,6 +1,6 @@
 # FM1 ROM / RAM Menu Architecture Investigation
 
-Status: source-audited design proposal; not yet implemented or hardware-validated by NEXUS-1.
+Status: M1 ROM-device detection is implemented in the ESP32-S3 companion source and CI-verified. Physical ROM enumeration is not yet confirmed. RAM-menu loading (M2) has not been implemented.
 
 ## Executive decision
 
@@ -178,3 +178,34 @@ Do not yet replace the existing NEXUS Dock protocol or enable any write/deploy c
 - https://github.com/konsumer/fm1buddy
 
 No NEXUS firmware has been flashed to the FM1, and no destructive ROM/flash command has been run as part of this source audit.
+
+
+## 10. Current NEXUS-1 implementation status (2026-12-17)
+
+### M1 source implementation present
+
+The current `feature/firmware-hub-build61` branch includes:
+
+- TinyUSB Mass Storage host class enabled with one LUN.
+- A mass-storage mount callback that reads the USB VID/PID and recognizes the reference ROM identity (VID `0x4C4A`, PID `0x8057`).
+- A distinct `Fm1RomFound` state and a `fm1Detected()` helper.
+- Home-screen and Hardware Test diagnostics that distinguish the ROM bootloader from normal FM1 USB-MIDI.
+- No SCSI read/write calls in the M1 detection callback.
+
+The branch head at this status update is `9fdf9d245b9e2091b46c3d84757ef10945963140`. The push and pull-request CI workflows for that commit completed successfully, including the ES3C28P build, flash-package assembly, artifact upload and installer deployment.
+
+### Validation boundary
+
+CI success proves that the source compiles and the workflow packages/deploys the build. It does not prove that the physical FM1 enumerates through the user's powered USB hub as the expected ROM device. That hardware check remains outstanding.
+
+The current normal USB-MIDI path also contains an experimental NEXUS `fm1-dock` HELLO handshake. This is separate from the FM1 Buddy/lilfm1buddy temporary RAM-menu protocol and must not be treated as proof that the RAM menu is running.
+
+### M1 exit criteria before M2
+
+1. Flash the verified NEXUS companion build to the ESP32-S3 (not to the FM1).
+2. Connect the FM1 through the existing powered USB hub using the known working data path.
+3. Confirm the Hardware Test screen reports `FM1 ROM BOOTLOADER DETECTED` only when the FM1 is deliberately in ROM mode.
+4. Confirm normal FM1 USB-MIDI and disconnected states are still distinguished correctly.
+5. Confirm that no flash, erase, SCSI-write or RAM-launch operation is triggered by detection.
+
+Do not begin M2 RAM transfer/jump implementation until the M1 physical check and a device-specific recovery procedure are documented. M2 must remain a separate, explicitly gated development step.
