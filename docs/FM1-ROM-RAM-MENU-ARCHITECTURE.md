@@ -123,9 +123,12 @@ Owns only the validated flash operation. It should not be conflated with the men
 - Audit the reference projects' licences before any code reuse.
 
 ### M1 — non-destructive ROM detection
-- Add an explicit USB state machine: disconnected, normal FM1 MIDI, ROM boot device, RAM menu MIDI, flash loader, rebooting, error.
-- Detect and log ROM enumeration only.
+- Add an explicit USB state machine: disconnected, normal FM1 MIDI, generic mass-storage device, recognized FM1 ROM boot device, RAM menu MIDI, flash loader, rebooting, error.
+- Enable TinyUSB Mass Storage host class and recognize the documented FM1 ROM VID:PID 4C4A:8057 at the class-mount callback.
+- Expose a distinct FM1-detected UI state so the home screen distinguishes normal FM1 MIDI from ROM bootloader detection.
+- Detect ROM enumeration only. No SCSI commands are issued.
 - Do not write RAM, jump, erase or program flash in this milestone.
+- CI validates compilation and packaging; physical enumeration through the user's powered USB hub remains required.
 
 ### M2 — RAM menu proof of concept
 - Build a minimal NEXUS-branded menu image for the exact FM1 target.
