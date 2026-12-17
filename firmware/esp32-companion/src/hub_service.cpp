@@ -173,7 +173,7 @@ bool FirmwareHubService::refresh(bool wifiConnected) {
   state_ = HubState::Fetching;
   status_ = "Connecting to Firmware Hub...";
   if (mutex_) xSemaphoreGive(mutex_);
-  const BaseType_t ok = xTaskCreatePinnedToCore(taskEntry, "nexus_hub", 8192, this, 1, nullptr, 0);
+  const BaseType_t ok = xTaskCreatePinnedToCore(taskEntry, "nexus_hub", 20480, this, 1, nullptr, 0);
   if (ok != pdPASS) {
     if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
     taskRunning_ = false;
@@ -200,8 +200,9 @@ void FirmwareHubService::fetchTask() {
   WiFiClientSecure client;
   client.useBuiltinCACertBundle();
   HTTPClient http;
-  http.setConnectTimeout(6000);
-  http.setTimeout(8000);
+  http.setConnectTimeout(10000);
+  http.setTimeout(10000);
+  http.setReuse(false);
   if (!http.begin(client, kCatalogueUrl)) {
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Could not start HTTPS request");
     return;
@@ -235,7 +236,9 @@ void FirmwareHubService::fetchTask() {
   uint8_t chunk[512];
   bool oversized = false;
   uint32_t lastDataAt = millis();
+  const uint32_t fetchStartedAt = lastDataAt;
   while (http.connected() || (stream && stream->available())) {
+    if (millis() - fetchStartedAt > 30000) break;
     if (!stream) break;
     const int available = stream->available();
     if (available > 0) {
@@ -248,7 +251,7 @@ void FirmwareHubService::fetchTask() {
       json.concat(reinterpret_cast<const char*>(chunk), got);
       lastDataAt = millis();
     } else {
-      if (millis() - lastDataAt > 8000) break;
+      if (millis() - lastDataAt > 10000) break;
       vTaskDelay(pdMS_TO_TICKS(10));
     }
   }
@@ -305,7 +308,7 @@ bool FirmwareHubService::download(const FirmwareEntry& entry) {
   state_ = HubState::Downloading;
   status_ = "Preparing SD download...";
   if (mutex_) xSemaphoreGive(mutex_);
-  if (xTaskCreatePinnedToCore(downloadTaskEntry, "nexus_fw_dl", 8192, this, 1, nullptr, 0) != pdPASS) {
+  if (xTaskCreatePinnedToCore(downloadTaskEntry, "nexus_fw_dl", 20480, this, 1, nullptr, 0) != pdPASS) {
     if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
     taskRunning_ = false; state_ = hasCache_ ? HubState::Cached : HubState::Failed;
     status_ = "Could not start download task";
