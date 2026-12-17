@@ -583,6 +583,11 @@ void loop(){
   String currentHubStatus=firmwareHub.status();
   if(currentHubStatus!=previousHubStatus){
    previousHubStatus=currentHubStatus;
+   // Refresh local packages as soon as a download passes SHA-256 and is
+   // promoted into /fm1/, without requiring a manual SD rescan.
+   if(currentHubStatus.startsWith("Verified package saved:")){
+    scanSdFirmwareFiles();
+   }
    drawPage();
   }
  }
