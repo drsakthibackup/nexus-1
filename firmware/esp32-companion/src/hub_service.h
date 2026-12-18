@@ -31,7 +31,8 @@ class FirmwareHubService {
   bool loadEtag(String& etag) const;
 
   mutable SemaphoreHandle_t mutex_ = nullptr;
-  Catalogue catalogue_;
+  Catalogue catalogue_; // temporary parser result; SD index is authoritative
+  uint16_t entryCount_ = 0;
   HubState state_ = HubState::Empty;
   String status_ = "Open Firmware Hub to initialise";
   bool sdReady_ = false;
