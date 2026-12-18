@@ -326,8 +326,10 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
   return true;
 }
 
-bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
-  out.clear();
+bool parseCatalogueFileToSink(const char* path, String& updated, uint16_t& count,
+                              String& error, FirmwareEntrySink sink, void* context) {
+  updated = "";
+  count = 0;
   error = "";
   File file = SD_MMC.open(path, FILE_READ);
   if (!file || !file.size() || file.size() > MAX_CATALOGUE_BYTES) {
@@ -377,7 +379,7 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
       object = normalized.as<JsonObjectConst>();
     }
     if (!readEntry(key, object, entry)) {
-      ++out.rejectedEntries;
+      // Invalid records are skipped exactly as in the regular parser.
       return true;
     }
     if (stock || entry.stock) {
@@ -385,8 +387,9 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
       entry.kind = "stock";
       if (stock) entry.author = "M-VAVE";
     }
-    if (out.firmwares.size() >= MAX_FIRMWARE_ENTRIES) return false;
-    out.firmwares.push_back(entry);
+    if (count >= MAX_FIRMWARE_ENTRIES) return false;
+    if (!sink || !sink(entry, context)) { error = "Could not write firmware entry to SD index."; return false; }
+    ++count;
     return true;
   };
 
@@ -445,7 +448,7 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
         ok = false;
         break;
       }
-      out.updated = document.as<String>();
+      updated = document.as<String>();
     } else if (key == "stock" && c == '{') {
       in.unread(c);
       JsonDocument document;
@@ -488,20 +491,35 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
   }
 
   file.close();
-  if (!ok) {
+  if (!ok) return false;
+  if (!count) {
+    error = "Catalogue parsed, but no FM-1 packages passed metadata validation.";
+    return false;
+  }
+  return true;
+}
+
+
+bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
+  out.clear();
+  String updated;
+  uint16_t count = 0;
+  auto collect = [](const FirmwareEntry& entry, void* context) -> bool {
+    auto* catalogue = static_cast<Catalogue*>(context);
+    catalogue->firmwares.push_back(entry);
+    return true;
+  };
+  if (!parseCatalogueFileToSink(path, updated, count, error, collect, &out)) {
     out.clear();
     return false;
   }
+  out.updated = updated;
   std::sort(out.firmwares.begin(), out.firmwares.end(),
             [](const FirmwareEntry& a, const FirmwareEntry& b) {
               if (a.name.equalsIgnoreCase(b.name))
                 return a.version.compareTo(b.version) < 0;
               return a.name.compareTo(b.name) < 0;
             });
-  if (out.firmwares.empty()) {
-    error = "Catalogue parsed, but no FM-1 packages passed metadata validation.";
-    return false;
-  }
   return true;
 }
 
