@@ -80,7 +80,7 @@ jobs:
               "sha256": hashlib.sha256(data).hexdigest(),
               "notes": "NEXUS-1 OTA-enabled release. Compatible firmware updates can be installed over Wi-Fi."
           }
-          payload = json.dumps(manifest, indent=2) + "\\n"
+          payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)
           Path("nexus1-es3c28p-hardware-test/OTA-MANIFEST.json").write_text(payload)
           PY
