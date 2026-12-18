@@ -95,7 +95,9 @@ struct StreamingIndexWriter {
     if (!SD_MMC.exists(kCacheDir)) SD_MMC.mkdir(kCacheDir);
     if (SD_MMC.exists(kIndexTempPath)) SD_MMC.remove(kIndexTempPath);
     file = SD_MMC.open(kIndexTempPath, FILE_WRITE);
-    return static_cast<bool>(file);
+    if (!file) return false;
+    String reserved = String(kIndexHeader) + "\\t" + String(' ', 32) + "\\n";
+    return file.print(reserved) == reserved.length();
   }
   bool append(const FirmwareEntry& e) {
     String fields[] = {e.key,e.name,e.author,e.version,e.date,e.description,e.packageUrl,
@@ -110,8 +112,11 @@ struct StreamingIndexWriter {
     return true;
   }
   bool finish(const String& updated) {
-    String header=String(kIndexHeader)+"\\t"+cleanIndexField(updated)+"\\n";
-    // Header is written first by rewriting the reserved first line after records.
+    String date=cleanIndexField(updated);
+    if(date.length()>32) date.remove(32);
+    while(date.length()<32) date+=' ';
+    String header=String(kIndexHeader)+"\\t"+date+"\\n";
+    // Rewrite the fixed-size reserved header without shifting record bytes.
     if(!file.seek(0)) return false;
     if(file.print(header)!=header.length()) return false;
     file.flush();
