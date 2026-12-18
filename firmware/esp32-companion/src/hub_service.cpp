@@ -87,6 +87,64 @@ bool isValidIndexHash(const String& value) {
   return true;
 }
 
+struct StreamingIndexWriter {
+  File file;
+  uint16_t count = 0;
+  bool begin() {
+    if (!SD_MMC.exists("/NEXUS")) SD_MMC.mkdir("/NEXUS");
+    if (!SD_MMC.exists(kCacheDir)) SD_MMC.mkdir(kCacheDir);
+    if (SD_MMC.exists(kIndexTempPath)) SD_MMC.remove(kIndexTempPath);
+    file = SD_MMC.open(kIndexTempPath, FILE_WRITE);
+    return static_cast<bool>(file);
+  }
+  bool append(const FirmwareEntry& e) {
+    String fields[] = {e.key,e.name,e.author,e.version,e.date,e.description,e.packageUrl,
+      e.fileName,e.product,e.sha256,e.kind,String(e.size),
+      String((e.beta?1:0)|(e.stock?2:0)|(e.keyboard?4:0)|(e.mouse?8:0))};
+    String line;
+    for(size_t i=0;i<13;++i){if(i)line+='\\t';line+=cleanIndexField(fields[i]);}
+    line+='\\n';
+    if(file.print(line)!=line.length()) return false;
+    ++count;
+    if((count&15)==0) vTaskDelay(1);
+    return true;
+  }
+  bool finish(const String& updated) {
+    String header=String(kIndexHeader)+"\\t"+cleanIndexField(updated)+"\\n";
+    // Header is written first by rewriting the reserved first line after records.
+    if(!file.seek(0)) return false;
+    if(file.print(header)!=header.length()) return false;
+    file.flush();
+    const size_t size=file.size();
+    file.close();
+    File check=SD_MMC.open(kIndexTempPath,FILE_READ);
+    const bool verified=check && check.size()==size && size>header.length();
+    if(check) check.close();
+    if(!verified || !count) {SD_MMC.remove(kIndexTempPath);return false;}
+    if(SD_MMC.exists(kIndexBackupPath)) SD_MMC.remove(kIndexBackupPath);
+    const bool hadOld=SD_MMC.exists(kIndexPath);
+    if(hadOld && !SD_MMC.rename(kIndexPath,kIndexBackupPath)){SD_MMC.remove(kIndexTempPath);return false;}
+    if(!SD_MMC.rename(kIndexTempPath,kIndexPath)){if(hadOld)SD_MMC.rename(kIndexBackupPath,kIndexPath);SD_MMC.remove(kIndexTempPath);return false;}
+    if(hadOld) SD_MMC.remove(kIndexBackupPath);
+    return true;
+  }
+  void abort(){if(file)file.close();if(SD_MMC.exists(kIndexTempPath))SD_MMC.remove(kIndexTempPath);}
+};
+
+bool streamFirmwareToIndex(const FirmwareEntry& entry, void* context) {
+  return static_cast<StreamingIndexWriter*>(context)->append(entry);
+}
+
+bool writeIndexCacheFromJson(const char* jsonPath, uint16_t& count, String& updated, String& error) {
+  StreamingIndexWriter writer;
+  if(!writer.begin()){error="Cannot create temporary firmware index.";return false;}
+  if(!parseCatalogueFileToSink(jsonPath,updated,count,error,streamFirmwareToIndex,&writer)){
+    writer.abort();return false;
+  }
+  if(!writer.finish(updated)){writer.abort();error="Could not verify or commit firmware index.";return false;}
+  count=writer.count;
+  return true;
+}
 bool readIndexCount(const char* path, uint16_t& count, String& updated, String& error) {
   count = 0;
   File file = SD_MMC.open(path, FILE_READ);
@@ -591,11 +649,9 @@ void FirmwareHubService::fetchTask() {
     return;
   }
 
-  Catalogue parsed;
-  String error;
-  if (!parseCatalogueFile(kTempPath, parsed, error)) {
-    // A malformed/partial file is not a cache. Remove it so a fresh request
-    // can start rather than repeatedly appending to invalid JSON.
+  String error, updated;
+  uint16_t parsedCount = 0;
+  if (!writeIndexCacheFromJson(kTempPath, parsedCount, updated, error)) {
     SD_MMC.remove(kTempPath);
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
                    "Catalogue rejected: " + error);
@@ -603,17 +659,12 @@ void FirmwareHubService::fetchTask() {
   }
   if (!promoteCache(acceptedEtag)) {
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
-                   "Catalogue parsed, but SD cache promotion failed");
-    return;
-  }
-  if (!writeIndexCache(parsed)) {
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
-                   "Catalogue downloaded, but firmware index could not be saved");
+                   "Firmware index saved, but catalogue cache promotion failed");
     return;
   }
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
   catalogue_.clear();
-  entryCount_ = static_cast<uint16_t>(parsed.firmwares.size());
+  entryCount_ = parsedCount;
   hasCache_ = true;
   state_ = HubState::Ready;
   status_ = "Online catalogue: " + String(entryCount_) + " entries";
