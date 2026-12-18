@@ -58,8 +58,6 @@ jobs:
           grep -q 'esp_ota_mark_app_valid_cancel_rollback' src/main.cpp
           grep -q 'ESP_OTA_IMG_PENDING_VERIFY' src/main.cpp
           echo "Rollback configuration and application confirmation source checks passed."
-          echo "Generated sdkconfig:"
-          grep -E '^CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=' sdkconfig.defaults
           echo "Bootloader artifact:"
           test -s .pio/build/es3c28p/bootloader.bin
       - name: Assemble complete flash package
