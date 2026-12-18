@@ -1,0 +1,2 @@
+# Enable bootloader-managed rollback for an unconfirmed OTA application.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
