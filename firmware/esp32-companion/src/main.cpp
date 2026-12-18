@@ -449,11 +449,11 @@ void drawWifiKey(const String& key,int x,int y,int w){
 void drawSettings(){
  panel(10,50,220,38); label("SETTINGS",18,62,2,ACCENT);
  label("SWIPE TO SCROLL",142,76,1,MUTED,BG);
- const char* names[]={"Wi-Fi & Network","Display & Orientation","Brightness & Theme","Touch Calibration","Firmware Hub","Startup & Navigation","System Information","USB & Computer"};
+ const char* names[]={"Wi-Fi & Network","Display & Orientation","Brightness & Theme","Touch Calibration","Firmware Hub","Startup & Navigation","Firmware Update","USB & Computer"};
  const char* detail[]={
   wifiService.connected()?"CONNECTED":"NETWORK SETUP",
   "PORTRAIT / LANDSCAPE","DISPLAY APPEARANCE","TOUCHSCREEN SETUP",
-  "AUTO REFRESH / CACHE","DEFAULT START PAGE","VERSION / UPDATE","USB DISK / SERIAL"
+  "AUTO REFRESH / CACHE","DEFAULT START PAGE","CHECK / INSTALL OTA","USB DISK / SERIAL"
  };
  for(uint8_t row=0;row<5;row++){
   const uint8_t index=settingsScrollIndex+row;
