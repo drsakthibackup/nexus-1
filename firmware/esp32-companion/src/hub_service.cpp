@@ -6,10 +6,12 @@
 #include <WiFiClientSecure.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
+#include <esp_heap_caps.h>
 #include <HTTPClient.h>
 #include <esp_err.h>
 #include <strings.h>
 #include <mbedtls/sha256.h>
+#include <memory>
 #include <ctype.h>
 
 namespace nexus {
@@ -397,7 +399,22 @@ void FirmwareHubService::fetchTask() {
     return;
   }
 
-  uint8_t buffer[kHttpBufferSize];
+  // Keep the streaming buffer in PSRAM when available, matching FM1 Buddy.
+  // A 4 KiB stack buffer competes with the HTTPS task stack and TLS call frames.
+  std::unique_ptr<uint8_t, decltype(&free)> downloadBuffer(
+      static_cast<uint8_t*>(heap_caps_malloc(kHttpBufferSize, MALLOC_CAP_SPIRAM)), free);
+  if (!downloadBuffer) {
+    downloadBuffer.reset(static_cast<uint8_t*>(heap_caps_malloc(kHttpBufferSize, MALLOC_CAP_INTERNAL)));
+  }
+  if (!downloadBuffer) {
+    out.close();
+    SD_MMC.remove(kTempPath);
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   "Not enough RAM for HTTPS download buffer");
+    return;
+  }
   size_t received = 0;
   const uint32_t startedAt = millis();
   bool failed = false;
@@ -409,7 +426,7 @@ void FirmwareHubService::fetchTask() {
       break;
     }
     const int count = esp_http_client_read(client,
-        reinterpret_cast<char*>(buffer), sizeof(buffer));
+        reinterpret_cast<char*>(downloadBuffer.get()), kHttpBufferSize);
     if (count < 0) {
       failed = true;
       failureReason = "ESP-IDF HTTPS read failed";
