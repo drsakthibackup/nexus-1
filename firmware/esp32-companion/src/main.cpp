@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <esp_heap_caps.h>
+#include <esp_ota_ops.h>
 #include <mbedtls/platform.h>
 #include <Wire.h>
 #include <SPI.h>
@@ -790,6 +791,25 @@ void setup(){
  checkSD();
  Serial.printf("[NEXUS][Hub] startup SD mount: %s\\n",sdReady?"ready":"unavailable");
  nexus::usb::begin();
+
+ // Confirm a newly installed OTA image only after the core UI, touch,
+ // storage service and USB host startup sequence has completed. If startup
+ // resets before this point, the ESP-IDF bootloader can roll back the image.
+ const esp_partition_t* runningPartition = esp_ota_get_running_partition();
+ esp_ota_img_states_t imageState = ESP_OTA_IMG_UNDEFINED;
+ if (runningPartition &&
+     esp_ota_get_state_partition(runningPartition, &imageState) == ESP_OK &&
+     imageState == ESP_OTA_IMG_PENDING_VERIFY) {
+  const esp_err_t confirmResult = esp_ota_mark_app_valid_cancel_rollback();
+  Serial.printf("[NEXUS][OTA] first-boot confirmation: %s (%d)\\n",
+                confirmResult == ESP_OK ? "CONFIRMED" : "FAILED",
+                static_cast<int>(confirmResult));
+  if (confirmResult != ESP_OK) {
+   Serial.println("[NEXUS][OTA] image remains unconfirmed; bootloader rollback remains armed");
+  }
+ } else {
+  Serial.println("[NEXUS][OTA] no pending image confirmation required");
+ }
 }
 void loop(){
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
