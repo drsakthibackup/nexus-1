@@ -54,17 +54,21 @@ jobs:
           set -euo pipefail
           test -f sdkconfig.rollback
           grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.rollback
-          mapfile -t SDKCONFIG_FILES < <(find . -type f \\( -name sdkconfig -o -name sdkconfig.es3c28p \\) -not -path './.git/*' | sort -u)
-          test "${#SDKCONFIG_FILES[@]}" -gt 0
-          EFFECTIVE_SDKCONFIG=""
-          for config in "${SDKCONFIG_FILES[@]}"; do
-            if grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' "$config"; then
-              EFFECTIVE_SDKCONFIG="$config"
-              break
-            fi
-          done
-          test -n "$EFFECTIVE_SDKCONFIG"
-          echo "Verified rollback setting in generated SDK config: $EFFECTIVE_SDKCONFIG"
+          python - <<'PY'
+          from pathlib import Path
+          candidates = []
+          for path in Path(".").rglob("*"):
+              if path.is_file() and path.name in {"sdkconfig", "sdkconfig.es3c28p"} and ".git" not in path.parts:
+                  try:
+                      if "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y" in path.read_text(errors="ignore").splitlines():
+                          candidates.append(path)
+                  except OSError:
+                      pass
+          if not candidates:
+              raise SystemExit("Generated SDK config does not contain bootloader rollback enable")
+          for path in candidates:
+              print(f"Verified rollback enabled: {path}")
+          PY
           grep -q 'esp_ota_mark_app_valid_cancel_rollback' src/main.cpp
           grep -q 'ESP_OTA_IMG_PENDING_VERIFY' src/main.cpp
           echo "Rollback configuration and application confirmation source checks passed."
