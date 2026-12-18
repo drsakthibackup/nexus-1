@@ -104,6 +104,42 @@ void entryFilter(JsonDocument& f){
  for(const char* k:keys) f[k]=true;
  f["hid"]["keyboard"]=true; f["hid"]["mouse"]=true;
 }
+// Skip one JSON value without asking ArduinoJson to read from the shared
+// stream. Stream deserializers may read ahead to the delimiter; the outer
+// catalogue parser must retain ownership of commas and closing braces.
+bool skipJsonValue(HubJsonReader& in, int first) {
+ if(first<0) return false;
+ int depth=0;
+ bool inString=false, escaped=false;
+ if(first=='"' ) inString=true;
+ else if(first=='{' || first=='[') depth=1;
+ else if(first==',' || first=='}' || first==']') { in.unread(first); return false; }
+ for(;;) {
+  int c=in.read();
+  if(c<0) return inString ? false : depth==0;
+  if(inString) {
+   if(escaped) escaped=false;
+   else if(c=='\\\\') escaped=true;
+   else if(c=='"') {
+    inString=false;
+    if(depth==0) return true;
+   }
+   continue;
+  }
+  if(c=='"') { inString=true; continue; }
+  if(c=='{' || c=='[') { ++depth; continue; }
+  if(c=='}' || c==']') {
+   if(depth==0) { in.unread(c); return true; }
+   --depth;
+   if(depth==0) return true;
+   continue;
+  }
+  if(depth==0 && (c==',' || c==' ' || c=='\\n' || c=='\\r' || c=='\\t')) {
+   in.unread(c);
+   return true;
+  }
+ }
+}
 bool jsonKey(HubJsonReader& in,String& key){
  if(in.read()!='"')return false; key="";
  for(;;){int c=in.read();if(c<0)return false;if(c=='"')return true;if(c=='\\'){c=in.read();if(c<0)return false;}key+=static_cast<char>(c);}
@@ -265,8 +301,7 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
    JsonObjectConst obj=doc.as<JsonObjectConst>();
    if(isFm1Product(String(obj["product"]|""))&&!append(key,obj,key=="stock")){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
   }else{
-   in.unread(c);JsonDocument ignored;
-   if(deserializeJson(ignored,in,DeserializationOption::Filter(skipFilter))){error="Invalid catalogue field.";ok=false;break;}
+   if(!skipJsonValue(in,c)){error="Invalid catalogue field.";ok=false;break;}
   }
   c=in.next();if(c=='}')break;if(c!=','){error="Invalid catalogue separator.";ok=false;break;}
  }
