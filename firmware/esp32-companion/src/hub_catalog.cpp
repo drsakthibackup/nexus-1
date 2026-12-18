@@ -102,7 +102,8 @@ class HubJsonReader {
 void entryFilter(JsonDocument& f){
  const char* keys[]={"id","kind","name","author","what","version","date","pkg","file","product","sha256","size","beta","stock"};
  for(const char* k:keys) f[k]=true;
- f["hid"]["keyboard"]=true; f["hid"]["mouse"]=true;
+ // Match FM1 Buddy: retain the complete HID object, whose schema may grow.
+ f["hid"]=true;
 }
 // Skip one JSON value without asking ArduinoJson to read from the shared
 // stream. Stream deserializers may read ahead to the delimiter; the outer
@@ -296,11 +297,23 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
    in.unread(c);JsonDocument doc;
    if(deserializeJson(doc,in)) {error="Invalid catalogue update date.";ok=false;break;}
    out.updated=doc.as<String>();
-  }else if(c=='{'){
+  }else if(key=="stock" && c=='{'){
+   // The upstream catalogue treats this as a special rescue package record.
+   // Parse it with the same firmware filter, then synthesize its display metadata.
    in.unread(c);JsonDocument doc;
-   if(deserializeJson(doc,in,DeserializationOption::Filter(filter))){error="Catalogue record JSON is invalid.";ok=false;break;}
+   if(deserializeJson(doc,in,DeserializationOption::Filter(filter))){error="Stock firmware JSON is invalid.";ok=false;break;}
    JsonObjectConst obj=doc.as<JsonObjectConst>();
-   if(isFm1Product(String(obj["product"]|""))&&!append(key,obj,key=="stock")){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
+   if(isFm1Product(String(obj["product"]|""))&&!append(key,obj,true)){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
+  }else if(key=="updated" && c=='"'){
+   in.unread(c);JsonDocument doc;
+   if(deserializeJson(doc,in)){error="Invalid catalogue update date.";ok=false;break;}
+   out.updated=doc.as<String>();
+  }else if(c=='{' || c=='[' || c=='"'){
+   // Top-level metadata objects/arrays/strings are not firmware records.
+   // FM1 Buddy consumes them with an empty filter; trying to parse every
+   // object as a firmware record rejects valid catalogue metadata.
+   in.unread(c);JsonDocument doc;
+   if(deserializeJson(doc,in,DeserializationOption::Filter(skipFilter))){error="Invalid catalogue metadata JSON.";ok=false;break;}
   }else{
    if(!skipJsonValue(in,c)){error="Invalid catalogue field.";ok=false;break;}
   }
