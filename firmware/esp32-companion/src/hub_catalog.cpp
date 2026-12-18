@@ -142,6 +142,43 @@ bool skipJsonValue(HubJsonReader& in, int first) {
  }
 }
 
+// Read a complete JSON value into an isolated buffer. ArduinoJson can
+// then parse it without reading the catalogue's comma/closing delimiters.
+bool readJsonValueRaw(HubJsonReader& in, int first, String& raw) {
+ raw = "";
+ if (first != '{' && first != '[' && first != '"') return false;
+ raw += static_cast<char>(first);
+ if (first == '"') {
+  bool escaped = false;
+  for (;;) {
+   int ch = in.read();
+   if (ch < 0) return false;
+   raw += static_cast<char>(ch);
+   if (escaped) escaped = false;
+   else if (ch == 92) escaped = true;
+   else if (ch == '"') return true;
+  }
+ }
+ int depth = 1;
+ bool inString = false, escaped = false;
+ while (depth > 0) {
+  int ch = in.read();
+  if (ch < 0) return false;
+  raw += static_cast<char>(ch);
+  if (inString) {
+   if (escaped) escaped = false;
+   else if (ch == 92) escaped = true;
+   else if (ch == '"') inString = false;
+   continue;
+  }
+  if (ch == '"') inString = true;
+  else if (ch == '{' || ch == '[') ++depth;
+  else if (ch == '}' || ch == ']') --depth;
+  if (raw.length() > MAX_CATALOGUE_BYTES) return false;
+ }
+ return true;
+}
+
 bool jsonKey(HubJsonReader& in,String& key){
  if(in.read()!='"')return false; key="";
  for(;;){int c=in.read();if(c<0)return false;if(c=='"')return true;if(c=='\\'){c=in.read();if(c<0)return false;}key+=static_cast<char>(c);}
@@ -286,34 +323,39 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
    for(;;){
     c=in.next();if(c==']')break;if(c==',')continue;
     if(c!='{'){error="Invalid firmware record.";ok=false;break;}
-    in.unread(c);JsonDocument doc;
-    if(deserializeJson(doc,in,DeserializationOption::Filter(filter))){error="Firmware record JSON is invalid.";ok=false;break;}
+    String raw;
+    if(!readJsonValueRaw(in,c,raw)){error="Firmware record is truncated.";ok=false;break;}
+    JsonDocument doc;
+    if(deserializeJson(doc,raw,DeserializationOption::Filter(filter))){error="Firmware record JSON is invalid.";ok=false;break;}
     JsonObjectConst obj=doc.as<JsonObjectConst>();
     if(isFm1Product(String(obj["product"]|""))&&!append(String(obj["id"]|ordinal),obj,false)){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
     ++ordinal;
    }
    if(!ok)break;
   }else if(key=="updated" && c=='"'){
-   in.unread(c);JsonDocument doc;
-   if(deserializeJson(doc,in)) {error="Invalid catalogue update date.";ok=false;break;}
+   String raw;
+   if(!readJsonValueRaw(in,c,raw)){error="Invalid catalogue update date.";ok=false;break;}
+   JsonDocument doc;
+   if(deserializeJson(doc,raw)){error="Invalid catalogue update date.";ok=false;break;}
    out.updated=doc.as<String>();
   }else if(key=="stock" && c=='{'){
    // The upstream catalogue treats this as a special rescue package record.
    // Parse it with the same firmware filter, then synthesize its display metadata.
-   in.unread(c);JsonDocument doc;
-   if(deserializeJson(doc,in,DeserializationOption::Filter(filter))){error="Stock firmware JSON is invalid.";ok=false;break;}
+   String raw;
+   if(!readJsonValueRaw(in,c,raw)){error="Stock firmware record is truncated.";ok=false;break;}
+   JsonDocument doc;
+   if(deserializeJson(doc,raw,DeserializationOption::Filter(filter))){error="Stock firmware JSON is invalid.";ok=false;break;}
    JsonObjectConst obj=doc.as<JsonObjectConst>();
    if(isFm1Product(String(obj["product"]|""))&&!append(key,obj,true)){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
   }else if(key=="updated" && c=='"'){
-   in.unread(c);JsonDocument doc;
-   if(deserializeJson(doc,in)){error="Invalid catalogue update date.";ok=false;break;}
+   String raw;
+   if(!readJsonValueRaw(in,c,raw)){error="Invalid catalogue update date.";ok=false;break;}
+   JsonDocument doc;
+   if(deserializeJson(doc,raw)){error="Invalid catalogue update date.";ok=false;break;}
    out.updated=doc.as<String>();
   }else if(c=='{' || c=='[' || c=='"'){
-   // Top-level metadata objects/arrays/strings are not firmware records.
-   // FM1 Buddy consumes them with an empty filter; trying to parse every
-   // object as a firmware record rejects valid catalogue metadata.
-   in.unread(c);JsonDocument doc;
-   if(deserializeJson(doc,in,DeserializationOption::Filter(skipFilter))){error="Invalid catalogue metadata JSON.";ok=false;break;}
+   // Ignore unrelated metadata without a second stream parser.
+   if(!skipJsonValue(in,c)){error="Invalid catalogue metadata JSON.";ok=false;break;}
   }else{
    if(!skipJsonValue(in,c)){error="Invalid catalogue field.";ok=false;break;}
   }
