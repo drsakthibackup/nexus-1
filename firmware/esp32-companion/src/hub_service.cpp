@@ -13,6 +13,7 @@
 #include <mbedtls/sha256.h>
 #include <memory>
 #include <ctype.h>
+#include <stdio.h>
 
 namespace nexus {
 namespace hub {
@@ -128,7 +129,6 @@ bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
 }
 
 constexpr size_t kMaxBytes = 4 * 1024 * 1024;
-constexpr uint32_t kTransferLimitMs = 180000;
 constexpr size_t kHttpBufferSize = 4096;
 
 esp_err_t captureHttpHeader(esp_http_client_event_t* event) {
@@ -317,7 +317,7 @@ void FirmwareHubService::fetchTask() {
   config.event_handler = captureHttpHeader;
   config.user_data = &responseEtag;
   config.crt_bundle_attach = esp_crt_bundle_attach;
-  config.timeout_ms = 30000;
+  config.timeout_ms = 15000;
   config.buffer_size = kHttpBufferSize;
   config.buffer_size_tx = 8192;
   config.user_agent = "NEXUS-1-FirmwareHub/0.3.7";
@@ -390,7 +390,10 @@ void FirmwareHubService::fetchTask() {
   if (!SD_MMC.exists("/NEXUS")) SD_MMC.mkdir("/NEXUS");
   if (!SD_MMC.exists(kCacheDir)) SD_MMC.mkdir(kCacheDir);
   if (SD_MMC.exists(kTempPath)) SD_MMC.remove(kTempPath);
-  File out = SD_MMC.open(kTempPath, FILE_WRITE);
+  // Use buffered stdio writes like FM1 Buddy. Arduino File::write sends each
+  // small HTTPS chunk straight through the SD layer and can throttle a large
+  // catalogue transfer enough to hit an arbitrary overall deadline.
+  FILE* out = fopen("/sdcard/NEXUS/HUB/catalog.tmp", "wb");
   if (!out) {
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
@@ -420,11 +423,9 @@ void FirmwareHubService::fetchTask() {
   bool failed = false;
   String failureReason;
   for (;;) {
-    if (millis() - startedAt > kTransferLimitMs) {
-      failed = true;
-      failureReason = "180-second transfer limit";
-      break;
-    }
+    // The ESP-IDF client's 15-second timeout is an idle-read timeout, not a
+    // total-download deadline. Let a progressing transfer finish regardless
+    // of catalogue size or connection speed.
     const int count = esp_http_client_read(client,
         reinterpret_cast<char*>(downloadBuffer.get()), kHttpBufferSize);
     if (count < 0) {
@@ -445,7 +446,7 @@ void FirmwareHubService::fetchTask() {
       failureReason = "4 MiB safety limit";
       break;
     }
-    if (out.write(downloadBuffer.get(), bytes) != bytes) {
+    if (fwrite(downloadBuffer.get(), 1, bytes, out) != bytes) {
       failed = true;
       failureReason = "SD write failed";
       break;
@@ -458,9 +459,10 @@ void FirmwareHubService::fetchTask() {
     vTaskDelay(1);
   }
 
-  out.flush();
-  const size_t storedBytes = out.size();
-  out.close();
+  const bool flushOk = fflush(out) == 0;
+  const long storedLength = ftell(out);
+  const size_t storedBytes = storedLength >= 0 ? static_cast<size_t>(storedLength) : 0;
+  const bool closeOk = fclose(out) == 0;
   const bool completeBody = esp_http_client_is_complete_data_received(client);
   esp_http_client_close(client);
   esp_http_client_cleanup(client);
@@ -473,6 +475,10 @@ void FirmwareHubService::fetchTask() {
       received != static_cast<size_t>(contentLength)) {
     failed = true;
     failureReason = "Content-Length mismatch";
+  }
+  if (!failed && (!flushOk || !closeOk)) {
+    failed = true;
+    failureReason = "SD flush/close failed";
   }
   if (!failed && storedBytes != received) {
     failed = true;
