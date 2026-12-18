@@ -7,8 +7,9 @@
 #include <ArduinoJson.h>
 #include <esp_ota_ops.h>
 #include <esp_app_desc.h>
-#include <esp_crt_bundle.h>
 #include <mbedtls/sha256.h>
+
+extern const uint8_t cacert_pem_start[] asm("_binary_data_cacert_pem_start");
 
 #ifndef NEXUS_BUILD_NUMBER
 #define NEXUS_BUILD_NUMBER 0
@@ -61,7 +62,7 @@ bool otaPartitionReady(size_t imageSize, String& reason) {
 
 bool openSecure( WiFiClientSecure& client) {
   if (WiFi.status() != WL_CONNECTED) return false;
-  client.setCACertBundle(x509_crt_bundle_start);
+  client.setCACert(reinterpret_cast<const char*>(cacert_pem_start));
   client.setTimeout(HTTP_TIMEOUT_MS);
   return true;
 }
@@ -205,7 +206,7 @@ bool OtaUpdate::install(void (*progress)(size_t, size_t)) {
 
   mbedtls_sha256_context hashContext;
   mbedtls_sha256_init(&hashContext);
-  const int hashStart = mbedtls_sha256_starts_ret(&hashContext, 0);
+  const int hashStart = mbedtls_sha256_starts(&hashContext, 0);
   if (hashStart != 0) {
     mbedtls_sha256_free(&hashContext);
     Update.abort();
@@ -242,7 +243,7 @@ bool OtaUpdate::install(void (*progress)(size_t, size_t)) {
                                                static_cast<size_t>(available)));
     const int received = stream->readBytes(buffer, wanted);
     if (received <= 0) continue;
-    if (mbedtls_sha256_update_ret(&hashContext, buffer,
+    if (mbedtls_sha256_update(&hashContext, buffer,
                                   static_cast<size_t>(received)) != 0 ||
         Update.write(buffer, static_cast<size_t>(received)) !=
             static_cast<size_t>(received)) {
@@ -257,7 +258,7 @@ bool OtaUpdate::install(void (*progress)(size_t, size_t)) {
   }
 
   uint8_t digest[32];
-  const int hashFinish = mbedtls_sha256_finish_ret(&hashContext, digest);
+  const int hashFinish = mbedtls_sha256_finish(&hashContext, digest);
   mbedtls_sha256_free(&hashContext);
   http.end();
 
