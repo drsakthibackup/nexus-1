@@ -87,6 +87,41 @@ bool isValidIndexHash(const String& value) {
   return true;
 }
 
+bool readIndexCount(const char* path, uint16_t& count, String& updated, String& error) {
+  count = 0;
+  File file = SD_MMC.open(path, FILE_READ);
+  if (!file) { error = "Local firmware index is missing."; return false; }
+  String header = file.readStringUntil('\n'); header.trim();
+  if (!header.startsWith(String(kIndexHeader) + "\t")) { file.close(); error = "Local firmware index version is invalid."; return false; }
+  updated = header.substring(strlen(kIndexHeader) + 1);
+  while (file.available()) {
+    String line = file.readStringUntil('\n'); if (line.isEmpty()) continue;
+    uint8_t fields = 1; for (size_t i=0;i<line.length();++i) if(line[i]=='\t') ++fields;
+    if (fields != 13 || count == UINT16_MAX) { file.close(); count=0; error="Local index row is invalid or too numerous."; return false; }
+    ++count; if ((count & 31) == 0) vTaskDelay(1);
+  }
+  file.close(); if (!count) { error="Local index contains no firmware entries."; return false; }
+  return true;
+}
+
+bool readIndexEntry(const char* path, uint16_t wanted, FirmwareEntry& out) {
+  File file=SD_MMC.open(path,FILE_READ); if(!file) return false;
+  String header=file.readStringUntil('\n');
+  if(!header.startsWith(String(kIndexHeader)+"\t")){file.close();return false;}
+  uint16_t index=0;
+  while(file.available()){
+    String line=file.readStringUntil('\n'); if(line.isEmpty()) continue;
+    if(index++!=wanted) continue;
+    String f[13]; size_t n=0,start=0;
+    for(size_t i=0;i<=line.length();++i) if(i==line.length()||line[i]=='\t'){if(n>=13){file.close();return false;} f[n++]=line.substring(start,i);start=i+1;}
+    file.close(); if(n!=13)return false;
+    FirmwareEntry e; e.key=f[0];e.name=f[1];e.author=f[2];e.version=f[3];e.date=f[4];e.description=f[5];e.packageUrl=f[6];e.fileName=f[7];e.product=f[8];e.sha256=f[9];e.kind=f[10];
+    e.size=strtoul(f[11].c_str(),nullptr,10); uint8_t flags=strtoul(f[12].c_str(),nullptr,10); e.beta=flags&1;e.stock=flags&2;e.keyboard=flags&4;e.mouse=flags&8;
+    if(e.name.isEmpty()||!e.packageUrl.startsWith("https://")||!isFm1IndexProduct(e.product)||e.fileName.isEmpty()||e.fileName.indexOf("..")>=0||!e.size||!isValidIndexHash(e.sha256))return false;
+    out=e; return true;
+  }
+  file.close(); return false;
+}
 bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
   File file=SD_MMC.open(path,FILE_READ);
   if(!file){error="Local firmware index is missing.";return false;}
