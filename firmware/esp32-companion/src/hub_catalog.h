@@ -35,7 +35,10 @@ struct Catalogue {
 // Parses mutant.cloud's catalogue.json into a bounded, validated NEXUS data model.
 // This only indexes package metadata; it does not download or install firmware.
 bool parseCatalogueJson(const String& json, Catalogue& out, String& error);
+using FirmwareEntrySink = bool (*)(const FirmwareEntry& entry, void* context);
 bool parseCatalogueFile(const char* path, Catalogue& out, String& error);
+bool parseCatalogueFileToSink(const char* path, String& updated, uint16_t& count,
+                              String& error, FirmwareEntrySink sink, void* context);
 
 }  // namespace hub
 }  // namespace nexus
