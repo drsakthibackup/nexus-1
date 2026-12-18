@@ -6,6 +6,7 @@
 #include <WiFiClientSecure.h>
 #include <esp_crt_bundle.h>
 #include <esp_http_client.h>
+#include <HTTPClient.h>
 #include <esp_err.h>
 #include <strings.h>
 #include <mbedtls/sha256.h>
@@ -47,10 +48,10 @@ bool writeIndexCache(const Catalogue& catalogue) {
                               (e.keyboard ? 4 : 0) | (e.mouse ? 8 : 0))};
     String line;
     for (size_t i=0;i<sizeof(fields)/sizeof(fields[0]);++i) {
-      if (i) line += '\\t';
+      if (i) line += '\t';
       line += cleanIndexField(fields[i]);
     }
-    line += '\\n';
+    line += '\n';
     if (file.print(line) != line.length()) { ok=false; break; }
   }
   file.flush();
@@ -86,7 +87,7 @@ bool isValidIndexHash(const String& value) {
 bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
   File file=SD_MMC.open(path,FILE_READ);
   if(!file){error="Local firmware index is missing.";return false;}
-  String header=file.readStringUntil('\\n');
+  String header=file.readStringUntil('\n');
   header.trim();
   if(!header.startsWith(String(kIndexHeader)+"\\t")){
     file.close();error="Local firmware index version is invalid.";return false;
@@ -94,12 +95,12 @@ bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
   catalogue.clear();
   catalogue.updated=header.substring(strlen(kIndexHeader)+1);
   while(file.available()){
-    String line=file.readStringUntil('\\n');
+    String line=file.readStringUntil('\n');
     if(line.isEmpty()) continue;
     String fields[13];
     size_t field=0,start=0;
     for(size_t i=0;i<=line.length();++i){
-      if(i==line.length() || line[i]=='\\t'){
+      if(i==line.length() || line[i]=='\t'){
         if(field>=13){file.close();catalogue.clear();error="Local index row has too many fields.";return false;}
         fields[field++]=line.substring(start,i);start=i+1;
       }
