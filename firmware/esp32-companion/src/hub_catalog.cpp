@@ -9,7 +9,7 @@ namespace hub {
 namespace {
 
 constexpr size_t MAX_CATALOGUE_BYTES = 4 * 1024 * 1024;
-constexpr size_t MAX_FIRMWARE_ENTRIES = 1024;
+constexpr size_t MAX_FIRMWARE_ENTRIES = 4096;
 
 bool isHexSha256(const String& value) {
   if (value.length() != 64) return false;
@@ -272,7 +272,7 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
       const String product = object["product"] | "";
       if (!isFm1Product(product)) { ++ordinal; continue; }
       if (!appendEntry(String(object["id"] | ordinal), object)) {
-        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
         out.clear();
         return false;
       }
@@ -283,7 +283,7 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
     JsonObjectConst stock = root["stock"].as<JsonObjectConst>();
     if (!stock.isNull() && isFm1Product(String(stock["product"] | ""))) {
       if (!appendEntry("stock", stock)) {
-        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
         out.clear();
         return false;
       }
@@ -305,7 +305,7 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
       if (object.isNull()) continue;
       if (!isFm1Product(String(object["product"] | ""))) continue;
       if (!appendEntry(key, object)) {
-        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
         out.clear();
         return false;
       }
@@ -433,7 +433,7 @@ bool parseCatalogueFileToSink(const char* path, String& updated, uint16_t& count
         const String product = object["product"] | "";
         if (isFm1Product(product) &&
             !append(String(object["id"] | ordinal), object, false)) {
-          error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+          error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
           ok = false;
           break;
         }
@@ -460,7 +460,7 @@ bool parseCatalogueFileToSink(const char* path, String& updated, uint16_t& count
       JsonObjectConst object = document.as<JsonObjectConst>();
       if (isFm1Product(String(object["product"] | "")) &&
           !append("stock", object, true)) {
-        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
         ok = false;
         break;
       }
