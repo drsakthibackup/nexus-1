@@ -445,7 +445,7 @@ void FirmwareHubService::fetchTask() {
       failureReason = "4 MiB safety limit";
       break;
     }
-    if (out.write(buffer, bytes) != bytes) {
+    if (out.write(downloadBuffer.get(), bytes) != bytes) {
       failed = true;
       failureReason = "SD write failed";
       break;
