@@ -51,6 +51,8 @@ Page page=Page::Home;
 bool wasDown=false;
 // Hub list touch gesture state: distinguish a tap from a vertical swipe.
 bool hubListGesture=false, hubListMoved=false;
+bool settingsListGesture=false, settingsListMoved=false;
+int settingsTouchStartY=0, settingsTouchLastY=0;
 int hubListTouchStartX=0, hubListTouchStartY=0, hubListTouchLastY=0;
 uint32_t lastTap=0, touchReadyAt=0;
 int px=120, py=185;
@@ -60,6 +62,7 @@ uint32_t touchReads=0;
 String sdMessage="Not checked";
 uint64_t sdTotal=0, sdUsed=0;
 uint16_t hubScrollIndex=0;
+uint8_t settingsScrollIndex=0;
 bool hubShowSd=false;
 uint32_t lastHubAutoFetchAt=0;
 bool hubAutoFetchAttempted=false;
@@ -412,15 +415,26 @@ void drawWifiKey(const String& key,int x,int y,int w){
  tft.setCursor(x+(w-tft.textWidth(key))/2,y+8);tft.print(key);
 }
 void drawSettings(){
- panel(10,54,220,42); label("DEVICE SETTINGS",18,68,2,ACCENT);
- panel(10,108,220,48,PANEL2);
- label("WI-FI & NETWORK",20,119,2,WHITE,PANEL2);
- label(wifiStateText(),20,140,1,wifiService.connected()?GREEN:AMBER,PANEL2);
- panel(10,166,220,48,PANEL2);
- label("DISPLAY & ORIENTATION",20,177,1,WHITE,PANEL2);
- label("PORTRAIT  |  AUTO LAYOUT PLANNED",20,195,1,MUTED,PANEL2);
- panel(10,224,220,42,PANEL);
- label("SYSTEM INFORMATION",20,239,1,WHITE,PANEL);
+ panel(10,50,220,38); label("SETTINGS",18,62,2,ACCENT);
+ label("SWIPE TO SCROLL",142,76,1,MUTED,BG);
+ const char* names[]={"Wi-Fi & Network","Display & Orientation","Brightness & Theme","Touch Calibration","Firmware Hub","Startup & Navigation","System Information","USB & Computer"};
+ const char* detail[]={
+  wifiService.connected()?"CONNECTED":"NETWORK SETUP",
+  "PORTRAIT / LANDSCAPE","DISPLAY APPEARANCE","TOUCHSCREEN SETUP",
+  "AUTO REFRESH / CACHE","DEFAULT START PAGE","VERSION / UPDATE","USB DISK / SERIAL"
+ };
+ for(uint8_t row=0;row<5;row++){
+  const uint8_t index=settingsScrollIndex+row;
+  const int y=91+row*35;
+  if(index>=8)break;
+  const bool active=(index==0);
+  panel(10,y,220,31,active?PANEL2:PANEL);
+  label(names[index],17,y+5,1,active?WHITE:MUTED,active?PANEL2:PANEL);
+  String sub=detail[index];if(sub.length()>25)sub=sub.substring(0,25);
+  label(sub,17,y+18,1,active?(wifiService.connected()?GREEN:AMBER):MUTED,active?PANEL2:PANEL);
+  if(active)label(">",214,y+11,1,ACCENT,PANEL2);
+ }
+ label(String(settingsScrollIndex+1)+"/4",185,270,1,MUTED,BG);
 }
 void drawWifi(){
  panel(10,50,220,29);
@@ -591,9 +605,13 @@ void onTap(int x,int y){
   }
  }
  if(page==Page::Settings){
-  if(y>=108&&y<157){page=Page::Wifi;drawPage();return;}
-  if(y>=166&&y<214){drawPage();return;}
-  if(y>=224&&y<270){drawPage();return;}
+  if(y>=91&&y<266){
+   const uint8_t row=static_cast<uint8_t>((y-91)/35);
+   const uint8_t index=settingsScrollIndex+row;
+   if(index==0){page=Page::Wifi;wifiShowNetworks=true;drawPage();return;}
+   // Other categories remain inactive until their hardware-backed controls are implemented.
+   return;
+  }
  }
  if(page==Page::Wifi){
   if(wifiShowNetworks){
@@ -756,16 +774,32 @@ void loop(){
   lastTap=now;
   // Defer Hub-list activation until finger-up so a drag never opens a row.
   hubListGesture=(page==Page::Hub && x>=10 && x<=230 && y>=158 && y<224);
-  hubListMoved=false;
+  settingsListGesture=(page==Page::Settings && x>=10 && x<=230 && y>=91 && y<266);
+  hubListMoved=false;settingsListMoved=false;
   if(hubListGesture){
-   hubListTouchStartX=x;
-   hubListTouchStartY=y;
-   hubListTouchLastY=y;
+   hubListTouchStartX=x;hubListTouchStartY=y;hubListTouchLastY=y;
+  }else if(settingsListGesture){
+   settingsTouchStartY=y;settingsTouchLastY=y;
   }else onTap(x,y);
  }
  if(down&&hubListGesture){
   if(abs(y-hubListTouchStartY)>=8)hubListMoved=true;
   hubListTouchLastY=y;
+ }
+ if(down&&settingsListGesture){
+  if(abs(y-settingsTouchStartY)>=8)settingsListMoved=true;
+  settingsTouchLastY=y;
+ }
+ if(!down&&wasDown&&settingsListGesture){
+  if(settingsListMoved){
+   const int deltaY=settingsTouchStartY-settingsTouchLastY;
+   const int steps=max(1,(abs(deltaY)+34)/35);
+   const uint8_t maxOffset=3;
+   if(deltaY>0)settingsScrollIndex=min<uint8_t>(maxOffset,settingsScrollIndex+steps);
+   else if(deltaY<0)settingsScrollIndex=settingsScrollIndex>steps?settingsScrollIndex-steps:0;
+   drawPage();
+  }else onTap(20,settingsTouchStartY);
+  settingsListGesture=false;
  }
  if(!down&&wasDown&&hubListGesture){
   if(hubListMoved){
