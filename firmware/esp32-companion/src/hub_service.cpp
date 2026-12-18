@@ -96,9 +96,9 @@ struct StreamingIndexWriter {
     if (SD_MMC.exists(kIndexTempPath)) SD_MMC.remove(kIndexTempPath);
     file = SD_MMC.open(kIndexTempPath, FILE_WRITE);
     if (!file) return false;
-    String reserved = String(kIndexHeader) + "\\t";
+    String reserved = String(kIndexHeader) + "\t";
     for (uint8_t i = 0; i < 32; ++i) reserved += ' ';
-    reserved += "\\n";
+    reserved += "\n";
     return file.print(reserved) == reserved.length();
   }
   bool append(const FirmwareEntry& e) {
@@ -106,8 +106,8 @@ struct StreamingIndexWriter {
       e.fileName,e.product,e.sha256,e.kind,String(e.size),
       String((e.beta?1:0)|(e.stock?2:0)|(e.keyboard?4:0)|(e.mouse?8:0))};
     String line;
-    for(size_t i=0;i<13;++i){if(i)line+='\\t';line+=cleanIndexField(fields[i]);}
-    line+='\\n';
+    for(size_t i=0;i<13;++i){if(i)line+='\t';line+=cleanIndexField(fields[i]);}
+    line+='\n';
     if(file.print(line)!=line.length()) return false;
     ++count;
     if((count&15)==0) vTaskDelay(1);
@@ -117,7 +117,7 @@ struct StreamingIndexWriter {
     String date=cleanIndexField(updated);
     if(date.length()>32) date.remove(32);
     while(date.length()<32) date+=' ';
-    String header=String(kIndexHeader)+"\\t"+date+"\\n";
+    String header=String(kIndexHeader)+"\t"+date+"\n";
     // Rewrite the fixed-size reserved header without shifting record bytes.
     if(!file.seek(0)) return false;
     if(file.print(header)!=header.length()) return false;
