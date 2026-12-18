@@ -9,8 +9,6 @@
 #include <esp_app_desc.h>
 #include <mbedtls/sha256.h>
 
-extern const uint8_t cacert_pem_start[] asm("_binary_data_cacert_pem_start");
-
 #ifndef NEXUS_BUILD_NUMBER
 #define NEXUS_BUILD_NUMBER 0
 #endif
@@ -62,7 +60,7 @@ bool otaPartitionReady(size_t imageSize, String& reason) {
 
 bool openSecure( WiFiClientSecure& client) {
   if (WiFi.status() != WL_CONNECTED) return false;
-  client.setCACert(reinterpret_cast<const char*>(cacert_pem_start));
+  client.useBuiltinCACertBundle();
   client.setTimeout(HTTP_TIMEOUT_MS);
   return true;
 }
