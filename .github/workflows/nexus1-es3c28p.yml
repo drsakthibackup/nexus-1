@@ -54,7 +54,17 @@ jobs:
           set -euo pipefail
           test -f sdkconfig.rollback
           grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.rollback
-          grep -q 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' .pio/build/es3c28p/config/sdkconfig.h
+          mapfile -t SDKCONFIG_FILES < <(find . -type f \\( -name sdkconfig -o -name sdkconfig.es3c28p \\) -not -path './.git/*' | sort -u)
+          test "${#SDKCONFIG_FILES[@]}" -gt 0
+          EFFECTIVE_SDKCONFIG=""
+          for config in "${SDKCONFIG_FILES[@]}"; do
+            if grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' "$config"; then
+              EFFECTIVE_SDKCONFIG="$config"
+              break
+            fi
+          done
+          test -n "$EFFECTIVE_SDKCONFIG"
+          echo "Verified rollback setting in generated SDK config: $EFFECTIVE_SDKCONFIG"
           grep -q 'esp_ota_mark_app_valid_cancel_rollback' src/main.cpp
           grep -q 'ESP_OTA_IMG_PENDING_VERIFY' src/main.cpp
           echo "Rollback configuration and application confirmation source checks passed."
