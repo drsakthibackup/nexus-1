@@ -49,6 +49,9 @@ int wifiScanCount=-1;
 uint32_t lastWifiPaint=0;
 Page page=Page::Home;
 bool wasDown=false;
+// Hub list touch gesture state: distinguish a tap from a vertical swipe.
+bool hubListGesture=false, hubListMoved=false;
+int hubListTouchStartX=0, hubListTouchStartY=0, hubListTouchLastY=0;
 uint32_t lastTap=0, touchReadyAt=0;
 int px=120, py=185;
 bool sdReady=false, sdTried=false, touchBusSeen=false;
@@ -749,7 +752,33 @@ void loop(){
  int x=0,y=0;bool down=false;
  if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
  uint32_t now=millis();
- if(down&&!wasDown&&now-lastTap>180){lastTap=now;onTap(x,y);}
+ if(down&&!wasDown&&now-lastTap>180){
+  lastTap=now;
+  // Defer Hub-list activation until finger-up so a drag never opens a row.
+  hubListGesture=(page==Page::Hub && x>=10 && x<=230 && y>=158 && y<224);
+  hubListMoved=false;
+  if(hubListGesture){
+   hubListTouchStartX=x;
+   hubListTouchStartY=y;
+   hubListTouchLastY=y;
+  }else onTap(x,y);
+ }
+ if(down&&hubListGesture){
+  if(abs(y-hubListTouchStartY)>=8)hubListMoved=true;
+  hubListTouchLastY=y;
+ }
+ if(!down&&wasDown&&hubListGesture){
+  if(hubListMoved){
+   const int deltaY=hubListTouchStartY-hubListTouchLastY;
+   const int steps=max(1,(abs(deltaY)+21)/22);
+   const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
+   const uint16_t maxOffset=count>3?count-3:0;
+   if(deltaY>0)hubScrollIndex=min<uint16_t>(maxOffset,hubScrollIndex+steps);
+   else if(deltaY<0)hubScrollIndex=hubScrollIndex>steps?hubScrollIndex-steps:0;
+   drawPage();
+  }else onTap(hubListTouchStartX,hubListTouchStartY);
+  hubListGesture=false;
+ }
  if(down&&page==Page::XY&&x>=20&&x<=220&&y>=116&&y<=261){
   static uint32_t redrawAt=0;
   if(now-redrawAt>=12 && (x!=px || y!=py)){
