@@ -93,11 +93,40 @@ namespace {
 class HubJsonReader {
  public:
   explicit HubJsonReader(File& f): f_(f) {}
-  int read(){ if(back_>=0){int c=back_;back_=-1;return c;} return f_.read(); }
-  size_t readBytes(char* b,size_t n){size_t k=0;while(k<n){int c=read();if(c<0)break;b[k++]=static_cast<char>(c);}return k;}
-  void unread(int c){back_=c;}
-  int next(){int c;do{c=read();}while(c==' '||c=='\n'||c=='\r'||c=='\t');return c;}
- private: File& f_; int back_=-1;
+  int read() {
+    // FM1 Buddy yields to the board's idle task every 16 KiB while parsing.
+    // The catalogue is large enough that a tight SD/JSON loop can starve
+    // the ESP32 scheduler and trigger watchdog resets before the list appears.
+    if (++sinceYield_ >= 0x4000) {
+      sinceYield_ = 0;
+      vTaskDelay(1);
+    }
+    if (back_ >= 0) {
+      int c = back_;
+      back_ = -1;
+      return c;
+    }
+    return f_.read();
+  }
+  size_t readBytes(char* b, size_t n) {
+    size_t k = 0;
+    while (k < n) {
+      int c = read();
+      if (c < 0) break;
+      b[k++] = static_cast<char>(c);
+    }
+    return k;
+  }
+  void unread(int c) { back_ = c; }
+  int next() {
+    int c;
+    do { c = read(); } while (c == ' ' || c == '\n' || c == '\r' || c == '\t');
+    return c;
+  }
+ private:
+  File& f_;
+  int back_ = -1;
+  size_t sinceYield_ = 0;
 };
 void entryFilter(JsonDocument& f){
  const char* keys[]={"id","kind","name","author","what","version","date","pkg","file","product","sha256","size","beta","stock"};
