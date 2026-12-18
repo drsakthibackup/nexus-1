@@ -328,10 +328,11 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
   uint16_t ordinal = 0;
   auto append = [&](const String& key, JsonObjectConst object, bool stock) -> bool {
     FirmwareEntry entry;
+    // Keep this document alive until readEntry has copied every field.
+    JsonDocument normalized;
     if (stock) {
       // The upstream stock object contains only the package identity fields.
       // Add the display metadata before passing it through the same validator.
-      JsonDocument normalized;
       normalized["name"] = "M-VAVE stock";
       normalized["author"] = "M-VAVE";
       normalized["product"] = object["product"] | "";
