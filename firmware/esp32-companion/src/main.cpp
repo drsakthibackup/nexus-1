@@ -9,6 +9,7 @@
 #include "usb_host.h"
 #include "fm1dock_session.h"
 #include "hub_service.h"
+#include "ota_update.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <algorithm>
@@ -64,7 +65,8 @@ public:
 UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Settings, Wifi, Display };
+nexus::ota::OtaUpdate otaUpdater;
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Settings, Wifi, Display, Update };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -166,7 +168,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Update:return "FIRMWARE UPDATE";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -457,7 +459,7 @@ void drawSettings(){
   const uint8_t index=settingsScrollIndex+row;
   const int y=91+row*35;
   if(index>=8)break;
-  const bool active=(index==0);
+  const bool active=(index==0||index==6);
   panel(10,y,220,31,active?PANEL2:PANEL);
   label(names[index],17,y+5,1,active?WHITE:MUTED,active?PANEL2:PANEL);
   String sub=detail[index];if(sub.length()>25)sub=sub.substring(0,25);
@@ -466,6 +468,23 @@ void drawSettings(){
  }
  label(String(settingsScrollIndex+1)+"/4",185,270,1,MUTED,BG);
 }
+void drawUpdate(){
+  panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("FIRMWARE UPDATE",88,62,1,ACCENT);
+  panel(10,96,220,48);
+  label("CURRENT BUILD  "+String(otaUpdater.currentBuild()),18,106,1,WHITE);
+  String st=otaUpdater.status();if(st.length()>34)st=st.substring(0,34);
+  label("STATUS: "+st,18,124,1,otaUpdater.state()==nexus::ota::State::Failed?AMBER:GREEN);
+  if(otaUpdater.latestBuild()){
+   label("LATEST  "+String(otaUpdater.latestBuild())+"  "+otaUpdater.version(),18,151,1,ACCENT,BG);
+   String note=otaUpdater.notes();if(note.length()>34)note=note.substring(0,34);
+   label(note,18,168,1,MUTED,BG);
+  }
+  panel(10,190,220,34,ACCENT);label("CHECK FOR UPDATES",62,201,1,TFT_BLACK,ACCENT);
+  const bool canInstall=otaUpdater.available();
+  panel(10,232,220,34,canInstall?GREEN:PANEL2);
+  label(canInstall?"INSTALL & RESTART":"INSTALL (CHECK FIRST)",canInstall?55:43,243,1,canInstall?TFT_BLACK:MUTED,canInstall?GREEN:PANEL2);
+  if(otaUpdater.state()==nexus::ota::State::Installing){panel(10,272,220,4,PANEL2);ui.fillRect(10,272,220*otaUpdater.progressPercent()/100,4,ACCENT);}
+ }
 void drawDisplay(){
  panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("DISPLAY & ORIENTATION",82,62,1,ACCENT);
  panel(10,104,220,54,landscapeMode?PANEL2:PANEL);
@@ -545,7 +564,7 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Update:drawUpdate();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -646,10 +665,8 @@ void onTap(int x,int y){
  }
  if(page==Page::Display){
   if(y<45){page=Page::Settings;drawPage();return;}
-  if(y>=104&&y<158&&!landscapeMode){landscapeMode=false;preferences.begin("nexus1",false);preferences.putBool("landscape",false);preferences.end();ui.setLandscape(false);tft.setRotation(0);drawPage();return;}
-  if(y>=166&&y<220&&!landscapeMode){landscapeMode=true;preferences.begin("nexus1",false);preferences.putBool("landscape",true);preferences.end();ui.setLandscape(true);tft.setRotation(1);drawPage();return;}
-  if(y>=104&&y<158&&landscapeMode){return;}
-  if(y>=166&&y<220&&landscapeMode){return;}
+  if(y>=104&&y<158){landscapeMode=false;preferences.begin("nexus1",false);preferences.putBool("landscape",false);preferences.end();ui.setLandscape(false);tft.setRotation(0);drawPage();return;}
+  if(y>=166&&y<220){landscapeMode=true;preferences.begin("nexus1",false);preferences.putBool("landscape",true);preferences.end();ui.setLandscape(true);tft.setRotation(1);drawPage();return;}
   return;
  }
  if(page==Page::Settings){
@@ -658,9 +675,19 @@ void onTap(int x,int y){
    const uint8_t index=settingsScrollIndex+row;
    if(index==0){page=Page::Wifi;wifiShowNetworks=true;drawPage();return;}
    if(index==1){page=Page::Display;drawPage();return;}
+   if(index==6){page=Page::Update;drawPage();return;}
    // Other categories remain inactive until their hardware-backed controls are implemented.
    return;
   }
+ }
+ if(page==Page::Update){
+  if(y<45){page=Page::Settings;drawPage();return;}
+  if(y>=190&&y<226){otaUpdater.check();drawPage();return;}
+  if(y>=232&&y<268&&otaUpdater.available()){
+   otaUpdater.install([](size_t,size_t){drawPage();});
+   drawPage();return;
+  }
+  return;
  }
  if(page==Page::Wifi){
   if(wifiShowNetworks){
