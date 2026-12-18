@@ -1,4 +1,6 @@
 #include <Arduino.h>
+#include <esp_heap_caps.h>
+#include <mbedtls/platform.h>
 #include <Wire.h>
 #include <SPI.h>
 #include <SD_MMC.h>
@@ -673,6 +675,13 @@ void onTap(int x,int y){
 }
 void setup(){
  Serial.begin(115200);delay(300);Serial.println("\nNEXUS-1 ES3C28P Hardware Test v0.2");
+ // Match FM1 Buddy: TLS allocations prefer PSRAM, falling back to internal RAM.
+ mbedtls_platform_set_calloc_free(
+     [](size_t n, size_t size) {
+       void* p = heap_caps_calloc(n, size, MALLOC_CAP_SPIRAM);
+       return p ? p : heap_caps_calloc(n, size, MALLOC_CAP_INTERNAL);
+     },
+     free);
  wifiService.begin();
  pinMode(TOUCH_RST,OUTPUT);digitalWrite(TOUCH_RST,LOW);delay(10);digitalWrite(TOUCH_RST,HIGH);
  pinMode(TOUCH_INT,INPUT);Wire.begin(TOUCH_SDA,TOUCH_SCL,400000);touchReadyAt=millis()+300;
