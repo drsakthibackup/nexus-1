@@ -339,20 +339,9 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
    if(deserializeJson(doc,raw)){error="Invalid catalogue update date.";ok=false;break;}
    out.updated=doc.as<String>();
   }else if(key=="stock" && c=='{'){
-   // The upstream catalogue treats this as a special rescue package record.
-   // Parse it with the same firmware filter, then synthesize its display metadata.
-   String raw;
-   if(!readJsonValueRaw(in,c,raw)){error="Stock firmware record is truncated.";ok=false;break;}
-   JsonDocument doc;
-   if(deserializeJson(doc,raw,DeserializationOption::Filter(filter))){error="Stock firmware JSON is invalid.";ok=false;break;}
-   JsonObjectConst obj=doc.as<JsonObjectConst>();
-   if(isFm1Product(String(obj["product"]|""))&&!append(key,obj,true)){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
-  }else if(key=="updated" && c=='"'){
-   String raw;
-   if(!readJsonValueRaw(in,c,raw)){error="Invalid catalogue update date.";ok=false;break;}
-   JsonDocument doc;
-   if(deserializeJson(doc,raw)){error="Invalid catalogue update date.";ok=false;break;}
-   out.updated=doc.as<String>();
+   // Match parseCatalogueJson(): the modern "firmwares" array path does
+   // not consume the legacy top-level stock rescue record.
+   if(!skipJsonValue(in,c)){error="Invalid catalogue stock field.";ok=false;break;}
   }else if(c=='{' || c=='[' || c=='"'){
    // Ignore unrelated metadata without a second stream parser.
    if(!skipJsonValue(in,c)){error="Invalid catalogue metadata JSON.";ok=false;break;}
