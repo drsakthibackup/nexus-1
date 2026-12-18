@@ -410,7 +410,7 @@ void FirmwareHubService::fetchTask() {
     downloadBuffer.reset(static_cast<uint8_t*>(heap_caps_malloc(kHttpBufferSize, MALLOC_CAP_INTERNAL)));
   }
   if (!downloadBuffer) {
-    out.close();
+    fclose(out);
     SD_MMC.remove(kTempPath);
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
