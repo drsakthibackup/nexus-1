@@ -219,79 +219,36 @@ void FirmwareHubService::begin(bool sdReady) {
 
 bool FirmwareHubService::loadCacheLocked() {
   if (!sdReady_) return false;
-
-  // A power loss can occur after the previous cache is renamed to .bak but
-  // before the new temporary file is promoted. Recover that last-known-good
-  // copy before attempting to read the primary cache.
-  if (!SD_MMC.exists(kCachePath) && SD_MMC.exists(kBackupPath)) {
-    SD_MMC.rename(kBackupPath, kCachePath);
-  }
-
-  String error;
-  Catalogue parsed;
-  bool loaded = readIndexCache(kIndexPath, parsed, error);
-  if (!loaded && SD_MMC.exists(kIndexBackupPath)) {
-    String backupError;
-    Catalogue backup;
-    if (readIndexCache(kIndexBackupPath, backup, backupError)) {
-      if (SD_MMC.exists(kIndexPath)) SD_MMC.remove(kIndexPath);
-      if (SD_MMC.rename(kIndexBackupPath,kIndexPath)) {
-        parsed=backup; loaded=true; error="";
-      }
+  if (!SD_MMC.exists(kCachePath) && SD_MMC.exists(kBackupPath)) SD_MMC.rename(kBackupPath,kCachePath);
+  String error, updated; uint16_t count=0;
+  bool loaded=readIndexCount(kIndexPath,count,updated,error);
+  if(!loaded && SD_MMC.exists(kIndexBackupPath)){
+    String e,u; uint16_t n=0;
+    if(readIndexCount(kIndexBackupPath,n,u,e)){
+      if(SD_MMC.exists(kIndexPath)) SD_MMC.remove(kIndexPath);
+      if(SD_MMC.rename(kIndexBackupPath,kIndexPath)){count=n;updated=u;loaded=true;error="";}
     }
   }
-  // Older builds stored only catalog.json. Convert it once into the compact
-  // FM Buddy-style row index so subsequent boots do not parse the full JSON.
-  if (!loaded) {
-    String jsonError;
-    if (parseCatalogueFile(kCachePath, parsed, jsonError)) {
-      loaded = true;
-      // The JSON catalogue remains a usable in-memory fallback even if the
-      // compact index cannot be written; report that separately at the UI.
-      const bool indexWritten = writeIndexCache(parsed);
-      error = indexWritten ? "" : "Catalogue loaded, but local firmware index could not be written.";
-    } else {
-      // Do not preserve the earlier "index missing" message: it masks the
-      // actual reason the source catalogue could not be used.
-      error = jsonError;
-    }
+  // Migrate a legacy JSON cache once, then discard all parsed metadata from RAM.
+  if(!loaded){
+    Catalogue parsed; String parseError;
+    if(parseCatalogueFile(kCachePath,parsed,parseError) && writeIndexCache(parsed)){
+      count=static_cast<uint16_t>(parsed.firmwares.size()); updated=parsed.updated; loaded=count>0; error="";
+    } else error=parseError.isEmpty()?"Catalogue parsed, but local firmware index could not be written.":parseError;
   }
-  if (!loaded && SD_MMC.exists(kBackupPath)) {
-    // The primary file may have been truncated or corrupted during a write.
-    // Retain the backup until it has itself passed full catalogue validation.
-    String backupError;
-    Catalogue backup;
-    if (parseCatalogueFile(kBackupPath, backup, backupError)) {
-      if (SD_MMC.exists(kCachePath)) SD_MMC.remove(kCachePath);
-      if (SD_MMC.rename(kBackupPath, kCachePath)) {
-        parsed = backup;
-        loaded = true;
-        writeIndexCache(parsed);
-        error = "";
-      } else {
-        error = "Backup is valid but could not be restored";
-      }
-    } else {
-      // Surface the backup JSON validation error instead of the stale
-      // missing-index message from the primary index lookup.
-      error = backupError;
-    }
+  if(!loaded && SD_MMC.exists(kBackupPath)){
+    Catalogue backup; String backupError;
+    if(parseCatalogueFile(kBackupPath,backup,backupError) && writeIndexCache(backup)){
+      if(SD_MMC.exists(kCachePath)) SD_MMC.remove(kCachePath);
+      if(SD_MMC.rename(kBackupPath,kCachePath)){count=static_cast<uint16_t>(backup.firmwares.size());loaded=count>0;error="";}
+      else error="Backup is valid but could not be restored";
+    } else error=backupError;
   }
-
-  if (!loaded) {
-    if (!error.isEmpty()) status_ = "Cache rejected: " + error;
-    return false;
-  }
-
-  // A validated primary cache supersedes any leftover backup.
-  if (SD_MMC.exists(kBackupPath)) SD_MMC.remove(kBackupPath);
-  catalogue_ = parsed;
-  hasCache_ = true;
-  state_ = HubState::Cached;
-  status_ = "SD cache: " + String(catalogue_.firmwares.size()) + " entries";
-  return true;
+  if(!loaded){if(!error.isEmpty())status_="Cache rejected: "+error;return false;}
+  if(SD_MMC.exists(kBackupPath)) SD_MMC.remove(kBackupPath);
+  catalogue_.clear(); entryCount_=count; hasCache_=true; state_=HubState::Cached;
+  status_="SD cache: "+String(entryCount_)+" entries"; return true;
 }
-
 bool FirmwareHubService::loadEtag(String& etag) const {
   File file = SD_MMC.open(kEtagPath, FILE_READ);
   if (!file) return false;
@@ -649,12 +606,17 @@ void FirmwareHubService::fetchTask() {
                    "Catalogue parsed, but SD cache promotion failed");
     return;
   }
-  writeIndexCache(parsed);
+  if (!writeIndexCache(parsed)) {
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   "Catalogue downloaded, but firmware index could not be saved");
+    return;
+  }
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
-  catalogue_ = parsed;
+  catalogue_.clear();
+  entryCount_ = static_cast<uint16_t>(parsed.firmwares.size());
   hasCache_ = true;
   state_ = HubState::Ready;
-  status_ = "Online catalogue: " + String(catalogue_.firmwares.size()) + " entries";
+  status_ = "Online catalogue: " + String(entryCount_) + " entries";
   if (mutex_) xSemaphoreGive(mutex_);
 }
 
@@ -840,16 +802,16 @@ String FirmwareHubService::status() const {
 }
 uint16_t FirmwareHubService::entryCount() const {
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
-  const uint16_t count = static_cast<uint16_t>(catalogue_.firmwares.size());
+  const uint16_t count = entryCount_;
   if (mutex_) xSemaphoreGive(mutex_);
   return count;
 }
 bool FirmwareHubService::entryAt(uint16_t index, FirmwareEntry& out) const {
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
-  const bool valid = index < catalogue_.firmwares.size();
-  if (valid) out = catalogue_.firmwares[index];
+  const bool valid = index < entryCount_;
   if (mutex_) xSemaphoreGive(mutex_);
-  return valid;
+  if (!valid) return false;
+  return readIndexEntry(kIndexPath, index, out);
 }
 bool FirmwareHubService::hasCache() const {
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
