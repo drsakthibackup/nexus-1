@@ -4,7 +4,10 @@
 #include <SD_MMC.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
-#include <HTTPClient.h>
+#include <esp_crt_bundle.h>
+#include <esp_http_client.h>
+#include <esp_err.h>
+#include <strings.h>
 #include <mbedtls/sha256.h>
 #include <ctype.h>
 
@@ -122,6 +125,18 @@ bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
 }
 
 constexpr size_t kMaxBytes = 4 * 1024 * 1024;
+constexpr uint32_t kTransferLimitMs = 180000;
+constexpr size_t kHttpBufferSize = 4096;
+
+esp_err_t captureHttpHeader(esp_http_client_event_t* event) {
+  if (event && event->event_id == HTTP_EVENT_ON_HEADER &&
+      event->header_key && event->header_value &&
+      strcasecmp(event->header_key, "ETag") == 0) {
+    auto* etag = static_cast<String*>(event->user_data);
+    if (etag) *etag = event->header_value;
+  }
+  return ESP_OK;
+}
 }
 
 void FirmwareHubService::setStateStatus(HubState state, const String& status) {
@@ -289,115 +304,189 @@ void FirmwareHubService::taskEntry(void* arg) {
 
 void FirmwareHubService::fetchTask() {
   String etag;
-  // An ETag is meaningful only when a validated local index exists. Sending
-  // a stale ETag without a usable cache can produce HTTP 304 and an empty Hub.
   if (hasCache()) loadEtag(etag);
-  WiFiClientSecure client;
-  client.useBuiltinCACertBundle();
-  HTTPClient http;
-  // The public catalogue is large (over a thousand records) and some
-  // networks deliver it slowly. Do not treat a normal slow transfer as a
-  // failed download after the old 45-second window.
-  http.setConnectTimeout(20000);
-  http.setTimeout(30000);
-  http.setReuse(false);
-  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
-  if (!http.begin(client, kCatalogueUrl)) {
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Could not start HTTPS request");
+
+  // Match FM1 Buddy's proven ESP-IDF transport: explicit redirect handling,
+  // ETag capture, streaming reads, and the SDK's complete-body check.
+  String responseEtag;
+  esp_http_client_config_t config = {};
+  config.url = kCatalogueUrl;
+  config.event_handler = captureHttpHeader;
+  config.user_data = &responseEtag;
+  config.crt_bundle_attach = esp_crt_bundle_attach;
+  config.timeout_ms = 30000;
+  config.buffer_size = kHttpBufferSize;
+  config.buffer_size_tx = 8192;
+  config.user_agent = "NEXUS-1-FirmwareHub/0.3.7";
+
+  esp_http_client_handle_t client = esp_http_client_init(&config);
+  if (!client) {
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   "Could not initialise ESP-IDF HTTPS client");
     return;
   }
-  http.addHeader("Accept", "application/json");
-  http.addHeader("User-Agent", "NEXUS-1-FirmwareHub/0.3.6 (ESP32-S3)");
-  const char* responseHeaders[] = {"ETag"};
-  http.collectHeaders(responseHeaders, 1);
-  if (!etag.isEmpty()) http.addHeader("If-None-Match", etag);
-  const int code = http.GET();
+
+  esp_http_client_set_header(client, "Accept", "application/json");
+  if (!etag.isEmpty()) {
+    esp_http_client_set_header(client, "If-None-Match", etag.c_str());
+  }
+
+  int code = -1;
+  int64_t contentLength = -1;
+  String transportError;
+  bool redirected = false;
+  for (int hop = 0; hop < 5; ++hop) {
+    const esp_err_t opened = esp_http_client_open(client, 0);
+    if (opened != ESP_OK) {
+      transportError = String("HTTPS open failed: ") + esp_err_to_name(opened);
+      break;
+    }
+    contentLength = esp_http_client_fetch_headers(client);
+    code = esp_http_client_get_status_code(client);
+
+    if (code == 301 || code == 302 || code == 303 ||
+        code == 307 || code == 308) {
+      redirected = true;
+      const esp_err_t redirectResult = esp_http_client_set_redirection(client);
+      if (redirectResult != ESP_OK) {
+        transportError = String("HTTPS redirect failed: ") + esp_err_to_name(redirectResult);
+        code = -1;
+        break;
+      }
+      esp_http_client_close(client);
+      continue;
+    }
+    break;
+  }
+
   if (code == HTTP_CODE_NOT_MODIFIED) {
-    http.end();
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
     setStateStatus(hasCache() ? HubState::Ready : HubState::Failed,
                    hasCache() ? "Online: catalogue unchanged" : "Server says unchanged, but no cache");
     return;
   }
   if (code != HTTP_CODE_OK) {
-    http.end();
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "HTTPS request failed: " + String(code));
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    String detail = transportError.isEmpty()
+        ? "HTTPS request failed: " + String(code)
+        : transportError;
+    if (redirected && transportError.isEmpty()) detail += " (redirect limit reached)";
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, detail);
     return;
   }
-  const int length = http.getSize();
-  if (length > static_cast<int>(kMaxBytes)) {
-    http.end();
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue exceeds size limit");
+  if (contentLength > static_cast<int64_t>(kMaxBytes)) {
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   "Catalogue exceeds 4 MiB safety limit");
     return;
   }
+
   if (!SD_MMC.exists("/NEXUS")) SD_MMC.mkdir("/NEXUS");
   if (!SD_MMC.exists(kCacheDir)) SD_MMC.mkdir(kCacheDir);
   if (SD_MMC.exists(kTempPath)) SD_MMC.remove(kTempPath);
   File out = SD_MMC.open(kTempPath, FILE_WRITE);
   if (!out) {
-    http.end();
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Cannot create catalogue cache file");
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   "Cannot create catalogue cache file");
     return;
   }
-  WiFiClient* stream = http.getStreamPtr();
-  uint8_t chunk[1024];
+
+  uint8_t buffer[kHttpBufferSize];
   size_t received = 0;
-  uint32_t lastDataAt = millis();
-  const uint32_t startedAt = lastDataAt;
+  const uint32_t startedAt = millis();
   bool failed = false;
   String failureReason;
-  while (http.connected() || (stream && stream->available())) {
-    if (!stream) { failed = true; failureReason = "stream unavailable"; break; }
-    if (millis() - startedAt > 180000) {
-      failed = true; failureReason = "180-second transfer limit"; break;
+  for (;;) {
+    if (millis() - startedAt > kTransferLimitMs) {
+      failed = true;
+      failureReason = "180-second transfer limit";
+      break;
     }
-    const int available = stream->available();
-    if (available > 0) {
-      const size_t want = static_cast<size_t>(min(available, static_cast<int>(sizeof(chunk))));
-      const size_t got = stream->readBytes(chunk, want);
-      if (!got) { failed = true; failureReason = "stream read returned zero"; break; }
-      if (received + got > kMaxBytes) {
-        failed = true; failureReason = "4 MiB safety limit"; break;
-      }
-      if (out.write(chunk, got) != got) {
-        failed = true; failureReason = "SD write failed"; break;
-      }
-      received += got; lastDataAt = millis();
-      if ((received & 0x3FFF) < got)
-        setStateStatus(HubState::Fetching, "Caching catalogue: " + String(received) + " bytes");
-    } else {
-      if (millis() - lastDataAt > 30000) {
-        failed = true; failureReason = "30-second network stall"; break;
-      }
-      vTaskDelay(pdMS_TO_TICKS(10));
+    const int count = esp_http_client_read(client,
+        reinterpret_cast<char*>(buffer), sizeof(buffer));
+    if (count < 0) {
+      failed = true;
+      failureReason = "ESP-IDF HTTPS read failed";
+      break;
     }
+    if (count == 0) {
+      if (!esp_http_client_is_complete_data_received(client)) {
+        failed = true;
+        failureReason = "ESP-IDF reports incomplete response body";
+      }
+      break;
+    }
+    const size_t bytes = static_cast<size_t>(count);
+    if (received + bytes > kMaxBytes) {
+      failed = true;
+      failureReason = "4 MiB safety limit";
+      break;
+    }
+    if (out.write(buffer, bytes) != bytes) {
+      failed = true;
+      failureReason = "SD write failed";
+      break;
+    }
+    received += bytes;
+    if ((received & 0x3FFF) < bytes) {
+      setStateStatus(HubState::Fetching,
+                     "Caching catalogue: " + String(received) + " bytes");
+    }
+    vTaskDelay(1);
   }
-  out.flush(); out.close();
-  const String newEtag = http.header("ETag");
-  http.end();
-  if (failed || !received || (length >= 0 && received != static_cast<size_t>(length))) {
+
+  out.flush();
+  const size_t storedBytes = out.size();
+  out.close();
+  const bool completeBody = esp_http_client_is_complete_data_received(client);
+  esp_http_client_close(client);
+  esp_http_client_cleanup(client);
+
+  if (!failed && !completeBody) {
+    failed = true;
+    failureReason = "ESP-IDF reports incomplete response body";
+  }
+  if (!failed && contentLength >= 0 &&
+      received != static_cast<size_t>(contentLength)) {
+    failed = true;
+    failureReason = "Content-Length mismatch";
+  }
+  if (!failed && storedBytes != received) {
+    failed = true;
+    failureReason = "SD file size mismatch";
+  }
+  if (!failed && received == 0) {
+    failed = true;
+    failureReason = "empty catalogue response";
+  }
+  if (failed) {
     SD_MMC.remove(kTempPath);
     String detail = "Catalogue incomplete: " + String(received) + "/" +
-                    (length >= 0 ? String(length) : String("unknown")) + " bytes";
-    if (!failureReason.isEmpty()) detail += " (" + failureReason + ")";
-    else if (length >= 0 && received != static_cast<size_t>(length)) detail += " (length mismatch)";
-    detail += "; old cache preserved";
+        (contentLength >= 0 ? String(contentLength) : String("unknown")) +
+        " bytes (" + failureReason + "); old cache preserved";
     setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, detail);
     return;
   }
+
   Catalogue parsed;
   String error;
   if (!parseCatalogueFile(kTempPath, parsed, error)) {
     SD_MMC.remove(kTempPath);
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue rejected: " + error);
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   "Catalogue rejected: " + error);
     return;
   }
-  if (!promoteCache(newEtag)) {
+  if (!promoteCache(responseEtag)) {
     SD_MMC.remove(kTempPath);
-    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed, "Catalogue parsed, but SD cache promotion failed");
+    setStateStatus(hasCache() ? HubState::Cached : HubState::Failed,
+                   "Catalogue parsed, but SD cache promotion failed");
     return;
   }
-  // Persist the compact index before publishing success. A failed index
-  // write does not discard a valid catalogue.json; next boot can rebuild it.
   writeIndexCache(parsed);
   if (mutex_) xSemaphoreTake(mutex_, portMAX_DELAY);
   catalogue_ = parsed;
