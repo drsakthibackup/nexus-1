@@ -27,9 +27,9 @@ constexpr char kIndexBackupPath[] = "/NEXUS/HUB/catalog.idx.bak";
 constexpr char kIndexHeader[] = "NEXUS-HUB-INDEX-1";
 
 String cleanIndexField(String value) {
-  value.replace("\\t", " ");
-  value.replace("\\r", " ");
-  value.replace("\\n", " ");
+  value.replace("\t", " ");
+  value.replace("\r", " ");
+  value.replace("\n", " ");
   return value;
 }
 
@@ -39,7 +39,7 @@ bool writeIndexCache(const Catalogue& catalogue) {
   if (SD_MMC.exists(kIndexTempPath)) SD_MMC.remove(kIndexTempPath);
   File file = SD_MMC.open(kIndexTempPath, FILE_WRITE);
   if (!file) return false;
-  String header = String(kIndexHeader) + "\\t" + cleanIndexField(catalogue.updated) + "\\n";
+  String header = String(kIndexHeader) + "\t" + cleanIndexField(catalogue.updated) + "\n";
   bool ok = file.print(header) == header.length();
   for (const FirmwareEntry& e : catalogue.firmwares) {
     String fields[] = {e.key,e.name,e.author,e.version,e.date,e.description,e.packageUrl,
@@ -89,7 +89,7 @@ bool readIndexCache(const char* path, Catalogue& catalogue, String& error) {
   if(!file){error="Local firmware index is missing.";return false;}
   String header=file.readStringUntil('\n');
   header.trim();
-  if(!header.startsWith(String(kIndexHeader)+"\\t")){
+  if(!header.startsWith(String(kIndexHeader)+"\t")){
     file.close();error="Local firmware index version is invalid.";return false;
   }
   catalogue.clear();
