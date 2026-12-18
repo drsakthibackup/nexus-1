@@ -419,7 +419,6 @@ void FirmwareHubService::fetchTask() {
     return;
   }
   size_t received = 0;
-  const uint32_t startedAt = millis();
   bool failed = false;
   String failureReason;
   for (;;) {
