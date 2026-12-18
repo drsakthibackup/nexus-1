@@ -10,6 +10,7 @@
 #include "fm1dock_session.h"
 #include "hub_service.h"
 #include <WiFi.h>
+#include <Preferences.h>
 #include <algorithm>
 
 #ifndef TOUCH_SDA
@@ -33,9 +34,37 @@ constexpr int SW = 240, SH = 320, HEADER_H = 42, NAV_Y = 278;
 constexpr uint16_t BG=0x0841, PANEL=0x10A2, PANEL2=0x18E3, ACCENT=0x07FF;
 constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
+Preferences preferences;
+bool landscapeMode=false;
+class UiDisplay {
+ TFT_eSPI& d;
+ bool wide=false;
+ int sx(int v) const { return wide ? (v*4+1)/3 : v; }
+ int sy(int v) const { return wide ? (v*3+2)/4 : v; }
+ int sw(int v) const { return wide ? max(1,(v*4+1)/3) : v; }
+ int sh(int v) const { return wide ? max(1,(v*3+2)/4) : v; }
+public:
+ explicit UiDisplay(TFT_eSPI& display):d(display){}
+ void setLandscape(bool value){wide=value;}
+ void setTextSize(uint8_t n){d.setTextSize(n);}
+ void setTextColor(uint16_t fg,uint16_t bg){d.setTextColor(fg,bg);}
+ void setCursor(int x,int y){d.setCursor(sx(x),sy(y));}
+ int textWidth(const String& v){return d.textWidth(v)/ (wide?1:1);}
+ int textWidth(const char* v){return d.textWidth(v)/ (wide?1:1);}
+ template<typename T> void print(const T& v){d.print(v);}
+ void fillRoundRect(int x,int y,int w,int h,int r,uint32_t c){d.fillRoundRect(sx(x),sy(y),sw(w),sh(h),max(1,(r*3+2)/4),c);}
+ void drawRoundRect(int x,int y,int w,int h,int r,uint32_t c){d.drawRoundRect(sx(x),sy(y),sw(w),sh(h),max(1,(r*3+2)/4),c);}
+ void fillRect(int x,int y,int w,int h,uint32_t c){d.fillRect(sx(x),sy(y),sw(w),sh(h),c);}
+ void drawFastHLine(int x,int y,int w,uint32_t c){d.drawFastHLine(sx(x),sy(y),sw(w),c);}
+ void drawFastVLine(int x,int y,int h,uint32_t c){d.drawFastVLine(sx(x),sy(y),sh(h),c);}
+ void fillCircle(int x,int y,int r,uint32_t c){d.fillCircle(sx(x),sy(y),max(1,(r*3+2)/4),c);}
+ void drawCircle(int x,int y,int r,uint32_t c){d.drawCircle(sx(x),sy(y),max(1,(r*3+2)/4),c);}
+ void fillScreen(uint32_t c){d.fillScreen(c);}
+};
+UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Settings, Wifi };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Settings, Wifi, Display };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -137,29 +166,29 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
- tft.setTextSize(size);tft.setTextColor(color,bg);tft.setCursor(x,y);tft.print(s);
+ ui.setTextSize(size);ui.setTextColor(color,bg);ui.setCursor(x,y);ui.print(s);
 }
-void panel(int x,int y,int w,int h,uint16_t c=PANEL){tft.fillRoundRect(x,y,w,h,8,c);}
+void panel(int x,int y,int w,int h,uint16_t c=PANEL){ui.fillRoundRect(x,y,w,h,8,c);}
 void header(){
- tft.fillRect(0,0,SW,HEADER_H,TFT_BLACK);
+ ui.fillRect(0,0,SW,HEADER_H,TFT_BLACK);
  label("NEXUS-1",12,8,2,ACCENT,TFT_BLACK);
  panel(177,8,53,25,nexus::usb::fm1Detected()?0x1A64:0x4200);
  label(nexus::usb::fm1Detected()?"FM1 +":"FM1 -",184,16,1,nexus::usb::fm1Detected()?GREEN:AMBER,nexus::usb::fm1Detected()?0x1A64:0x4200);
- tft.drawFastHLine(0,HEADER_H-1,SW,ACCENT);
+ ui.drawFastHLine(0,HEADER_H-1,SW,ACCENT);
 }
 void nav(){
- tft.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
+ ui.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
  const char* names[]={"HOME","TEST","SD","HUB","XY","SET"};
  const Page pages[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};
  for(int i=0;i<6;i++){
   int x=i*40; bool a=page==pages[i];
-  if(a)tft.fillRoundRect(x+1,NAV_Y+4,38,34,5,PANEL2);
-  tft.setTextSize(1);tft.setTextColor(a?ACCENT:MUTED,a?PANEL2:TFT_BLACK);
-  tft.setCursor(x+(40-tft.textWidth(names[i]))/2,NAV_Y+17);tft.print(names[i]);
+  if(a)ui.fillRoundRect(x+1,NAV_Y+4,38,34,5,PANEL2);
+  ui.setTextSize(1);ui.setTextColor(a?ACCENT:MUTED,a?PANEL2:TFT_BLACK);
+  ui.setCursor(x+(40-ui.textWidth(names[i]))/2,NAV_Y+17);ui.print(names[i]);
  }
 }
 void rowStatus(int y,const char* name,bool ok,const String& detail){
@@ -180,6 +209,7 @@ bool touchRead(int& x,int& y){
  x=((p[0]&0x0F)<<8)|p[1];
  y=((p[2]&0x0F)<<8)|p[3];
  x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
+ if(landscapeMode){const int rawX=x,rawY=y;x=constrain((319-rawY)*SW/320,0,SW-1);y=constrain(rawX*SH/240,0,SH-1);}
  touchId=p[2]>>4;touchReads++;
  return true;
 }
@@ -212,13 +242,13 @@ void checkSD(){
  Serial.printf("[NEXUS] SD: %s\n",sdMessage.c_str());
 }
 void drawHome(){
- panel(10,54,220,66);tft.drawRoundRect(10,54,220,66,8,ACCENT);
+ panel(10,54,220,66);ui.drawRoundRect(10,54,220,66,8,ACCENT);
  label("FM1 CONNECTION",20,64,1,MUTED);
  label(nexus::usb::state()==nexus::usb::State::Fm1RomFound?"ROM BOOTLOADER DETECTED":nexus::usb::fm1Detected()?"DEVICE DETECTED":"NOT CONNECTED",20,82,2,nexus::usb::fm1Detected()?GREEN:AMBER);
  label(nexus::dock::helloValid()?"DOCK LINK VERIFIED":nexus::usb::state()==nexus::usb::State::Fm1RomFound?"READ-ONLY ROM DETECTION":nexus::usb::fm1Connected()?"USB MIDI DEVICE":"CONNECT FM1 TO CONTINUE",20,105,1,WHITE);
- panel(10,130,105,58);tft.drawRoundRect(10,130,105,58,8,ACCENT);label("FIRMWARE HUB",18,141,1,MUTED);label("OPEN LIBRARY",18,164,1,GREEN);
- panel(125,130,105,58);tft.drawRoundRect(125,130,105,58,8,ACCENT);label("SD CARD",135,141,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"NOT CHECKED",135,164,1,sdReady?GREEN:AMBER);
- panel(10,198,220,67);tft.drawRoundRect(10,198,220,67,8,ACCENT);label("SYSTEM STATUS",20,208,1,MUTED);
+ panel(10,130,105,58);ui.drawRoundRect(10,130,105,58,8,ACCENT);label("FIRMWARE HUB",18,141,1,MUTED);label("OPEN LIBRARY",18,164,1,GREEN);
+ panel(125,130,105,58);ui.drawRoundRect(125,130,105,58,8,ACCENT);label("SD CARD",135,141,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"NOT CHECKED",135,164,1,sdReady?GREEN:AMBER);
+ panel(10,198,220,67);ui.drawRoundRect(10,198,220,67,8,ACCENT);label("SYSTEM STATUS",20,208,1,MUTED);
  label(String("Wi-Fi: ")+(wifiService.connected()?"CONNECTED":"OFFLINE"),20,228,1,wifiService.connected()?GREEN:AMBER);
  label(String("Touch: ")+(touchBusSeen?"READY":"CHECK")+"   XY PAD",20,246,1,touchBusSeen?GREEN:AMBER);
 }
@@ -371,12 +401,12 @@ void drawHubDetail(){
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
- tft.fillRoundRect(x,y,w,h,8,TFT_BLACK);
- for(int i=1;i<4;i++){tft.drawFastVLine(x+i*w/4,y+8,h-16,0x39E7);tft.drawFastHLine(x+8,y+i*h/4,w-16,0x39E7);}
- tft.drawRoundRect(x,y,w,h,8,ACCENT);
+ ui.fillRoundRect(x,y,w,h,8,TFT_BLACK);
+ for(int i=1;i<4;i++){ui.drawFastVLine(x+i*w/4,y+8,h-16,0x39E7);ui.drawFastHLine(x+8,y+i*h/4,w-16,0x39E7);}
+ ui.drawRoundRect(x,y,w,h,8,ACCENT);
 }
 void drawXYMarker(){
- tft.fillCircle(px,py,8,ACCENT);tft.drawCircle(px,py,11,WHITE);
+ ui.fillCircle(px,py,8,ACCENT);ui.drawCircle(px,py,11,WHITE);
 }
 void restoreXYMarker(int x,int y){
  // Restore only the old marker footprint, clipped to the pad interior.
@@ -384,15 +414,15 @@ void restoreXYMarker(int x,int y){
  const int left=max(21,x-12), right=min(219,x+12);
  const int top=max(117,y-12), bottom=min(260,y+12);
  if(left>right||top>bottom)return;
- tft.fillRect(left,top,right-left+1,bottom-top+1,TFT_BLACK);
+ ui.fillRect(left,top,right-left+1,bottom-top+1,TFT_BLACK);
  const int gx[]={70,120,170}; const int gy[]={152,188,224};
  for(int v:gx) if(v>=left&&v<=right)
-  tft.drawFastVLine(v,top,bottom-top+1,0x39E7);
+  ui.drawFastVLine(v,top,bottom-top+1,0x39E7);
  for(int h:gy) if(h>=top&&h<=bottom)
-  tft.drawFastHLine(left,h,right-left+1,0x39E7);
+  ui.drawFastHLine(left,h,right-left+1,0x39E7);
  // The cleared marker footprint can overlap the pad's lower/right outline.
  // Repaint the complete rounded border so it never appears to disappear.
- tft.drawRoundRect(20,116,200,145,8,ACCENT);
+ ui.drawRoundRect(20,116,200,145,8,ACCENT);
  drawXYMarker();
 }
 void drawXY(){
@@ -409,10 +439,10 @@ String wifiStateText(){
  }
 }
 void drawWifiKey(const String& key,int x,int y,int w){
- tft.fillRoundRect(x,y,w,23,3,PANEL2);
- tft.drawRoundRect(x,y,w,23,3,0x39E7);
- tft.setTextSize(1);tft.setTextColor(WHITE,PANEL2);
- tft.setCursor(x+(w-tft.textWidth(key))/2,y+8);tft.print(key);
+ ui.fillRoundRect(x,y,w,23,3,PANEL2);
+ ui.drawRoundRect(x,y,w,23,3,0x39E7);
+ ui.setTextSize(1);ui.setTextColor(WHITE,PANEL2);
+ ui.setCursor(x+(w-ui.textWidth(key))/2,y+8);ui.print(key);
 }
 void drawSettings(){
  panel(10,50,220,38); label("SETTINGS",18,62,2,ACCENT);
@@ -436,11 +466,21 @@ void drawSettings(){
  }
  label(String(settingsScrollIndex+1)+"/4",185,270,1,MUTED,BG);
 }
+void drawDisplay(){
+ panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("DISPLAY & ORIENTATION",82,62,1,ACCENT);
+ panel(10,104,220,54,landscapeMode?PANEL2:PANEL);
+ label("PORTRAIT",24,116,2,landscapeMode?MUTED:GREEN,landscapeMode?PANEL2:PANEL);
+ label(landscapeMode?"CURRENTLY OFF":"CURRENTLY ON",24,140,1,MUTED,landscapeMode?PANEL2:PANEL);
+ panel(10,166,220,54,landscapeMode?PANEL:PANEL2);
+ label("LANDSCAPE",24,178,2,landscapeMode?GREEN:MUTED,landscapeMode?PANEL2:PANEL);
+ label(landscapeMode?"CURRENTLY ON":"TAP TO ENABLE",24,202,1,MUTED,landscapeMode?PANEL2:PANEL);
+ label("SCALED UI • TOUCH ROTATION",16,244,1,MUTED,BG);
+}
 void drawWifi(){
  panel(10,50,220,29);
  label(wifiStateText(),16,60,1,wifiService.connected()?GREEN:AMBER);
  if(wifiShowNetworks){
-  tft.fillRoundRect(10,83,220,25,4,ACCENT);
+  ui.fillRoundRect(10,83,220,25,4,ACCENT);
   label(wifiScanRunning?"SCANNING NETWORKS...":"SCAN AVAILABLE NETWORKS",wifiScanRunning?38:28,91,1,TFT_BLACK,ACCENT);
   if(wifiScanRunning){
    panel(10,114,220,100);label("Searching nearby Wi-Fi...",20,150,1,MUTED);
@@ -460,7 +500,7 @@ void drawWifi(){
   }else{
    panel(10,114,220,100);label("Tap SCAN to find networks.",18,150,1,MUTED);
   }
-  tft.fillRoundRect(10,224,220,26,4,PANEL2);
+  ui.fillRoundRect(10,224,220,26,4,PANEL2);
   label("ENTER SSID MANUALLY",49,232,1,WHITE,PANEL2);
   panel(10,254,220,20,PANEL);
   label("Select a network to enter password",16,259,1,MUTED);
@@ -498,14 +538,14 @@ void drawWifi(){
  drawWifiKey("DEL",140,224,27);
  drawWifiKey("CLR",170,224,27);
  drawWifiKey("BACK",199,224,31);
- tft.fillRoundRect(10,253,132,20,4,ACCENT);
+ ui.fillRoundRect(10,253,132,20,4,ACCENT);
  label("CONNECT",50,258,1,TFT_BLACK,ACCENT);
- tft.fillRoundRect(148,253,82,20,4,PANEL2);
+ ui.fillRoundRect(148,253,82,20,4,PANEL2);
  label("SCAN",171,258,1,WHITE,PANEL2);
 }
 void drawPage(){
- tft.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;}
+ ui.fillScreen(BG);header();
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -604,11 +644,20 @@ void onTap(int x,int y){
    drawPage();return;
   }
  }
+ if(page==Page::Display){
+  if(y<45){page=Page::Settings;drawPage();return;}
+  if(y>=104&&y<158&&!landscapeMode){landscapeMode=false;preferences.begin("nexus1",false);preferences.putBool("landscape",false);preferences.end();ui.setLandscape(false);tft.setRotation(0);drawPage();return;}
+  if(y>=166&&y<220&&!landscapeMode){landscapeMode=true;preferences.begin("nexus1",false);preferences.putBool("landscape",true);preferences.end();ui.setLandscape(true);tft.setRotation(1);drawPage();return;}
+  if(y>=104&&y<158&&landscapeMode){return;}
+  if(y>=166&&y<220&&landscapeMode){return;}
+  return;
+ }
  if(page==Page::Settings){
   if(y>=91&&y<266){
    const uint8_t row=static_cast<uint8_t>((y-91)/35);
    const uint8_t index=settingsScrollIndex+row;
    if(index==0){page=Page::Wifi;wifiShowNetworks=true;drawPage();return;}
+   if(index==1){page=Page::Display;drawPage();return;}
    // Other categories remain inactive until their hardware-backed controls are implemented.
    return;
   }
@@ -706,7 +755,8 @@ void setup(){
  wifiService.begin();
  pinMode(TOUCH_RST,OUTPUT);digitalWrite(TOUCH_RST,LOW);delay(10);digitalWrite(TOUCH_RST,HIGH);
  pinMode(TOUCH_INT,INPUT);Wire.begin(TOUCH_SDA,TOUCH_SCL,400000);touchReadyAt=millis()+300;
- tft.init();tft.setRotation(0);tft.fillScreen(TFT_BLACK);drawPage();
+ preferences.begin("nexus1",true);landscapeMode=preferences.getBool("landscape",false);preferences.end();
+ tft.init();tft.setRotation(landscapeMode?1:0);ui.setLandscape(landscapeMode);ui.fillScreen(TFT_BLACK);drawPage();
  Wire.beginTransmission(TOUCH_ADDR);touchBusSeen=(Wire.endTransmission()==0);
  Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
  // Match FM1 Buddy: mount SD before the Firmware Hub job starts.
@@ -824,7 +874,7 @@ void loop(){
    px=constrain(x,34,205);
    py=constrain(y,130,246);
    restoreXYMarker(oldX,oldY);
-   tft.fillRect(14,263,130,16,BG);
+   ui.fillRect(14,263,130,16,BG);
    label("X "+String(px)+"   Y "+String(py),18,266,1,MUTED,BG);
   }
  }
