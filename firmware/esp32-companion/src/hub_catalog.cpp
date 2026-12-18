@@ -111,35 +111,36 @@ bool skipJsonValue(HubJsonReader& in, int first) {
  if(first<0) return false;
  int depth=0;
  bool inString=false, escaped=false;
- if(first=='"' ) inString=true;
+ if(first=='"') inString=true;
  else if(first=='{' || first=='[') depth=1;
  else if(first==',' || first=='}' || first==']') { in.unread(first); return false; }
  for(;;) {
-  int c=in.read();
-  if(c<0) return inString ? false : depth==0;
+  int ch=in.read();
+  if(ch<0) return !inString && depth==0;
   if(inString) {
    if(escaped) escaped=false;
-   else if(c=='\\\\') escaped=true;
-   else if(c=='"') {
+   else if(ch==92) escaped=true;
+   else if(ch=='"') {
     inString=false;
     if(depth==0) return true;
    }
    continue;
   }
-  if(c=='"') { inString=true; continue; }
-  if(c=='{' || c=='[') { ++depth; continue; }
-  if(c=='}' || c==']') {
-   if(depth==0) { in.unread(c); return true; }
+  if(ch=='"') { inString=true; continue; }
+  if(ch=='{' || ch=='[') { ++depth; continue; }
+  if(ch=='}' || ch==']') {
+   if(depth==0) { in.unread(ch); return true; }
    --depth;
    if(depth==0) return true;
    continue;
   }
-  if(depth==0 && (c==',' || c==' ' || c=='\\n' || c=='\\r' || c=='\\t')) {
-   in.unread(c);
+  if(depth==0 && (ch==',' || ch==32 || ch==10 || ch==13 || ch==9)) {
+   in.unread(ch);
    return true;
   }
  }
 }
+
 bool jsonKey(HubJsonReader& in,String& key){
  if(in.read()!='"')return false; key="";
  for(;;){int c=in.read();if(c<0)return false;if(c=='"')return true;if(c=='\\'){c=in.read();if(c<0)return false;}key+=static_cast<char>(c);}
