@@ -209,11 +209,17 @@ bool FirmwareHubService::loadCacheLocked() {
   // FM Buddy-style row index so subsequent boots do not parse the full JSON.
   if (!loaded) {
     String jsonError;
-    if (parseCatalogueFile(kCachePath,parsed,jsonError)) {
-      loaded=true;
-      writeIndexCache(parsed);
-      error="";
-    } else if (error.isEmpty()) error=jsonError;
+    if (parseCatalogueFile(kCachePath, parsed, jsonError)) {
+      loaded = true;
+      // The JSON catalogue remains a usable in-memory fallback even if the
+      // compact index cannot be written; report that separately at the UI.
+      const bool indexWritten = writeIndexCache(parsed);
+      error = indexWritten ? "" : "Catalogue loaded, but local firmware index could not be written.";
+    } else {
+      // Do not preserve the earlier "index missing" message: it masks the
+      // actual reason the source catalogue could not be used.
+      error = jsonError;
+    }
   }
   if (!loaded && SD_MMC.exists(kBackupPath)) {
     // The primary file may have been truncated or corrupted during a write.
@@ -230,7 +236,9 @@ bool FirmwareHubService::loadCacheLocked() {
       } else {
         error = "Backup is valid but could not be restored";
       }
-    } else if (error.isEmpty()) {
+    } else {
+      // Surface the backup JSON validation error instead of the stale
+      // missing-index message from the primary index lookup.
       error = backupError;
     }
   }
