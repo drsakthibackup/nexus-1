@@ -83,6 +83,22 @@ jobs:
           payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)
           Path("nexus1-es3c28p-hardware-test/OTA-MANIFEST.json").write_text(payload)
+          installer_manifest = {
+              "$schema": "https://esphome.github.io/esp-web-tools/manifest.schema.json",
+              "name": "NEXUS-1 ES3C28P Hardware Test",
+              "version": "0.3.5",
+              "new_install_prompt_erase": True,
+              "builds": [{
+                  "chipFamily": "ESP32-S3",
+                  "parts": [{
+                      "path": "firmware/nexus1-es3c28p-merged.bin",
+                      "offset": 0
+                  }]
+              }]
+          }
+          Path("site/manifest-es3c28p.json").write_text(
+              json.dumps(installer_manifest, indent=2) + "\n"
+          )
           PY
           cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
           NEXUS-1 ES3C28P hardware-test build
@@ -100,7 +116,9 @@ jobs:
           - partitions.bin at 0x8000
           - firmware.bin at 0x10000
 
-          This is the one-time migration image. It installs dual-slot OTA partitions and the Firmware Update screen.\n          After this USB installation, compatible NEXUS-1 releases can be checked and installed from Settings > Firmware Update over Wi-Fi.\n          First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
+          This is the one-time migration image. It installs dual-slot OTA partitions and the Firmware Update screen.
+          After this USB installation, compatible NEXUS-1 releases can be checked and installed from Settings > Firmware Update over Wi-Fi.
+          First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
           After flashing, open serial monitor at 115200 baud.
           USB host mode is enabled. NEXUS-1 scans for USB-MIDI devices and identifies FM1 devices from their product descriptor.
           For a matching FM1 device running compatible fm1-dock firmware, NEXUS-1 sends one read-only SysEx HELLO request and validates the matching HELLO response. The Hardware Test page reports the read-only session status.
@@ -116,7 +134,8 @@ jobs:
           CI build commit (GITHUB_SHA): ${GITHUB_SHA}
           Source commit: ${SOURCE_COMMIT}
           Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, and read-only fm1-dock HELLO request/response validation
-          Firmware Hub scope: HTTPS catalogue refresh/cache, local .fwsc indexing, and verified package download to SD; no FM1 installation/flash\n          NEXUS-1 updater: dual-slot ESP32 OTA, HTTPS manifest/image, SHA-256 verification; physical OTA test NOT PERFORMED by CI
+          Firmware Hub scope: HTTPS catalogue refresh/cache, local .fwsc indexing, and verified package download to SD; no FM1 installation/flash
+          NEXUS-1 updater: dual-slot ESP32 OTA, HTTPS manifest/image, SHA-256 verification; physical OTA test NOT PERFORMED by CI
           Not implemented: MIDI performance/control routing, preset/module listing, live MIDI monitor/transmit, FM1 RAM-menu loading, firmware installation/backup/restore, or FM1 flash/write/delete/activation operations
           Protocol compatibility: read-only HELLO requires compatible fm1-dock firmware on the FM1
           USB host hardware validation: NOT PERFORMED by CI
