@@ -96,7 +96,9 @@ struct StreamingIndexWriter {
     if (SD_MMC.exists(kIndexTempPath)) SD_MMC.remove(kIndexTempPath);
     file = SD_MMC.open(kIndexTempPath, FILE_WRITE);
     if (!file) return false;
-    String reserved = String(kIndexHeader) + "\\t" + String(' ', 32) + "\\n";
+    String reserved = String(kIndexHeader) + "\\t";
+    for (uint8_t i = 0; i < 32; ++i) reserved += ' ';
+    reserved += "\\n";
     return file.print(reserved) == reserved.length();
   }
   bool append(const FirmwareEntry& e) {
