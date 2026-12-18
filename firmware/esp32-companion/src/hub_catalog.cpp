@@ -298,70 +298,181 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
 }
 
 bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
- out.clear(); error="";
- File file=SD_MMC.open(path,FILE_READ);
- if(!file || !file.size() || file.size()>MAX_CATALOGUE_BYTES){if(file)file.close();error="Catalogue file has invalid size.";return false;}
- HubJsonReader in(file);
- if(in.next()!='{'){file.close();error="Catalogue root must be a JSON object.";return false;}
- JsonDocument filter,skipFilter; entryFilter(filter); skipFilter.set(false);
- uint16_t ordinal=0;
- auto append=[&](const String& key,JsonObjectConst obj,bool stock)->bool{
-  FirmwareEntry e;
-  if(!readEntry(key,obj,e)){++out.rejectedEntries;return true;}
-  if(stock){e.stock=true;e.name="M-VAVE stock";if(e.product.startsWith("FM-1_"))e.name+=String(" V")+e.product.substring(5);e.author="M-VAVE";e.kind="stock";}
-  if(out.firmwares.size()>=MAX_FIRMWARE_ENTRIES)return false;
-  out.firmwares.push_back(e);return true;
- };
- bool ok=true;
- for(;;){
-  int c=in.next(); if(c=='}')break;
-  if(c!='"'){error="Invalid catalogue object key.";ok=false;break;}
-  in.unread(c);String key;
-  if(!jsonKey(in,key)||in.next()!=':'){error="Invalid catalogue key/value pair.";ok=false;break;}
-  c=in.next();
-  if(key=="firmwares" && c=='['){
-   for(;;){
-    c=in.next();if(c==']')break;if(c==',')continue;
-    if(c!='{'){error="Invalid firmware record.";ok=false;break;}
-    String raw;
-    if(!readJsonValueRaw(in,c,raw)){error="Firmware record is truncated.";ok=false;break;}
-    JsonDocument doc;
-    if(deserializeJson(doc,raw,DeserializationOption::Filter(filter))){error="Firmware record JSON is invalid.";ok=false;break;}
-    JsonObjectConst obj=doc.as<JsonObjectConst>();
-    if(isFm1Product(String(obj["product"]|""))&&!append(String(obj["id"]|ordinal),obj,false)){error="FM-1 catalogue exceeds 1024 entries.";ok=false;break;}
-    ++ordinal;
-   }
-   if(!ok)break;
-  }else if(key=="updated" && c=='"'){
-   String raw;
-   if(!readJsonValueRaw(in,c,raw)){error="Invalid catalogue update date.";ok=false;break;}
-   JsonDocument doc;
-   if(deserializeJson(doc,raw)){error="Invalid catalogue update date.";ok=false;break;}
-   out.updated=doc.as<String>();
-  }else if(key=="stock" && c=='{'){
-   // Match parseCatalogueJson(): the modern "firmwares" array path does
-   // not consume the legacy top-level stock rescue record.
-   if(!skipJsonValue(in,c)){error="Invalid catalogue stock field.";ok=false;break;}
-  }else if(c=='{' || c=='[' || c=='"'){
-   // Ignore unrelated metadata without a second stream parser.
-   if(!skipJsonValue(in,c)){error="Invalid catalogue metadata JSON.";ok=false;break;}
-  }else{
-   if(!skipJsonValue(in,c)){error="Invalid catalogue field.";ok=false;break;}
+  out.clear();
+  error = "";
+  File file = SD_MMC.open(path, FILE_READ);
+  if (!file || !file.size() || file.size() > MAX_CATALOGUE_BYTES) {
+    if (file) file.close();
+    error = "Catalogue file has invalid size.";
+    return false;
   }
-  c=in.next();
-  if(c=='}') break;
-  if(c==',') continue;
-  // ArduinoJson's stream reader may consume the comma terminating a nested
-  // value. If so, the next unread token is the opening quote of the next key.
-  // Accept that state as equivalent to an explicitly read comma.
-  if(c=='"'){in.unread(c);continue;}
-  error="Invalid catalogue separator.";ok=false;break;
- }
- file.close();
- if(!ok)return false;
- std::sort(out.firmwares.begin(),out.firmwares.end(),[](const FirmwareEntry&a,const FirmwareEntry&b){if(a.name.equalsIgnoreCase(b.name))return a.version.compareTo(b.version)<0;return a.name.compareTo(b.name)<0;});
- if(out.firmwares.empty()){error="Catalogue parsed, but no FM-1 packages passed metadata validation.";return false;}
- return true;
+
+  // Port of FM1 Buddy's hubToLines(): ArduinoJson reads directly from the
+  // SD stream, retaining only one firmware record in memory at a time.
+  HubJsonReader in(file);
+  if (in.next() != '{') {
+    file.close();
+    error = "Catalogue root must be a JSON object.";
+    return false;
+  }
+
+  JsonDocument firmwareFilter, stockFilter, skipFilter, allFilter;
+  entryFilter(firmwareFilter);
+  for (const char* field : {"pkg", "product", "sha256", "size"}) {
+    stockFilter[field] = true;
+  }
+  skipFilter.set(false);
+  allFilter.set(true);
+
+  bool ok = true;
+  uint16_t ordinal = 0;
+  auto append = [&](const String& key, JsonObjectConst object, bool stock) -> bool {
+    FirmwareEntry entry;
+    if (stock) {
+      // The upstream stock object contains only the package identity fields.
+      // Add the display metadata before passing it through the same validator.
+      JsonDocument normalized;
+      normalized["name"] = "M-VAVE stock";
+      normalized["author"] = "M-VAVE";
+      normalized["product"] = object["product"] | "";
+      normalized["pkg"] = object["pkg"] | "";
+      normalized["file"] = object["file"] | "";
+      normalized["sha256"] = object["sha256"] | "";
+      normalized["size"] = object["size"] | 0;
+      normalized["stock"] = true;
+      String product = normalized["product"] | "";
+      if (product.startsWith("FM-1_")) {
+        normalized["name"] = String("M-VAVE stock V") + product.substring(5);
+      }
+      object = normalized.as<JsonObjectConst>();
+    }
+    if (!readEntry(key, object, entry)) {
+      ++out.rejectedEntries;
+      return true;
+    }
+    if (stock || entry.stock) {
+      entry.stock = true;
+      entry.kind = "stock";
+      if (stock) entry.author = "M-VAVE";
+    }
+    if (out.firmwares.size() >= MAX_FIRMWARE_ENTRIES) return false;
+    out.firmwares.push_back(entry);
+    return true;
+  };
+
+  for (;;) {
+    int c = in.next();
+    if (c == '}') break;
+    if (c != '"') {
+      error = "Invalid catalogue object key.";
+      ok = false;
+      break;
+    }
+    in.unread(c);
+    String key;
+    if (!jsonKey(in, key) || in.next() != ':') {
+      error = "Invalid catalogue key/value pair.";
+      ok = false;
+      break;
+    }
+    c = in.next();
+
+    if (key == "firmwares" && c == '[') {
+      for (;;) {
+        c = in.next();
+        if (c == ']') break;
+        if (c == ',') continue;
+        if (c != '{') {
+          error = "Invalid firmware record.";
+          ok = false;
+          break;
+        }
+        in.unread(c);
+        JsonDocument document;
+        const DeserializationError parseError =
+            deserializeJson(document, in, DeserializationOption::Filter(firmwareFilter));
+        if (parseError) {
+          error = String("Firmware record JSON is invalid: ") + parseError.c_str();
+          ok = false;
+          break;
+        }
+        JsonObjectConst object = document.as<JsonObjectConst>();
+        const String product = object["product"] | "";
+        if (isFm1Product(product) &&
+            !append(String(object["id"] | ordinal), object, false)) {
+          error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+          ok = false;
+          break;
+        }
+        ++ordinal;
+      }
+      if (!ok) break;
+    } else if (key == "updated" && c == '"') {
+      in.unread(c);
+      JsonDocument document;
+      if (deserializeJson(document, in)) {
+        error = "Invalid catalogue update date.";
+        ok = false;
+        break;
+      }
+      out.updated = document.as<String>();
+    } else if (key == "stock" && c == '{') {
+      in.unread(c);
+      JsonDocument document;
+      if (deserializeJson(document, in, DeserializationOption::Filter(stockFilter))) {
+        error = "Stock firmware JSON is invalid.";
+        ok = false;
+        break;
+      }
+      JsonObjectConst object = document.as<JsonObjectConst>();
+      if (isFm1Product(String(object["product"] | "")) &&
+          !append("stock", object, true)) {
+        error = "FM-1 catalogue exceeds the 1024-entry index limit.";
+        ok = false;
+        break;
+      }
+    } else if (c == '{' || c == '[' || c == '"') {
+      in.unread(c);
+      JsonDocument ignored;
+      const bool keep = key == "updated";
+      const DeserializationError parseError = deserializeJson(
+          ignored, in, DeserializationOption::Filter(keep ? allFilter : skipFilter));
+      if (parseError) {
+        error = "Invalid catalogue metadata JSON.";
+        ok = false;
+        break;
+      }
+    } else {
+      // Root scalar fields (count, hub, etc.), as in FM1 Buddy.
+      while (c >= 0 && c != ',' && c != '}') c = in.read();
+      in.unread(c);
+    }
+
+    c = in.next();
+    if (c == '}') break;
+    if (c != ',') {
+      error = "Invalid catalogue separator.";
+      ok = false;
+      break;
+    }
+  }
+
+  file.close();
+  if (!ok) {
+    out.clear();
+    return false;
+  }
+  std::sort(out.firmwares.begin(), out.firmwares.end(),
+            [](const FirmwareEntry& a, const FirmwareEntry& b) {
+              if (a.name.equalsIgnoreCase(b.name))
+                return a.version.compareTo(b.version) < 0;
+              return a.name.compareTo(b.name) < 0;
+            });
+  if (out.firmwares.empty()) {
+    error = "Catalogue parsed, but no FM-1 packages passed metadata validation.";
+    return false;
+  }
+  return true;
 }
 
 }  // namespace hub
