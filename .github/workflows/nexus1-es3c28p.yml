@@ -52,8 +52,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test -f sdkconfig.defaults
-          grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.defaults
+          test -f sdkconfig.rollback
+          grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.rollback
           grep -q 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' .pio/build/es3c28p/config/sdkconfig.h
           grep -q 'esp_ota_mark_app_valid_cancel_rollback' src/main.cpp
           grep -q 'ESP_OTA_IMG_PENDING_VERIFY' src/main.cpp
