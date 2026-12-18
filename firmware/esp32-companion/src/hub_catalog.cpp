@@ -303,7 +303,14 @@ bool parseCatalogueFile(const char* path, Catalogue& out, String& error) {
   }else{
    if(!skipJsonValue(in,c)){error="Invalid catalogue field.";ok=false;break;}
   }
-  c=in.next();if(c=='}')break;if(c!=','){error="Invalid catalogue separator.";ok=false;break;}
+  c=in.next();
+  if(c=='}') break;
+  if(c==',') continue;
+  // ArduinoJson's stream reader may consume the comma terminating a nested
+  // value. If so, the next unread token is the opening quote of the next key.
+  // Accept that state as equivalent to an explicitly read comma.
+  if(c=='"'){in.unread(c);continue;}
+  error="Invalid catalogue separator.";ok=false;break;
  }
  file.close();
  if(!ok)return false;
