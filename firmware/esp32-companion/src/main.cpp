@@ -192,7 +192,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";case Page::TouchDiag:return "TOUCH DIAGNOSTICS";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -435,6 +435,14 @@ void drawTests(){
       : nexus::dock::helloValid()
         ? "HELLO OK P"+String(nexus::dock::protocolVersion())+" ABI"+String(nexus::dock::abiVersion())+" MOD"+String(nexus::dock::moduleCount())
         : String(nexus::dock::statusText()));
+}
+void drawLandscapeTouchOverlay(){
+ // Temporary field diagnostic: visible on every landscape page so the user
+ // does not need to navigate through an unreliable touch interface.
+ panel(4,44,232,39,TFT_BLACK);
+ label("RAW "+String(lastRawTouchX)+","+String(lastRawTouchY),9,49,1,WHITE,TFT_BLACK);
+ label("UI  "+String(lastMappedTouchX)+","+String(lastMappedTouchY)+
+       (lastTouchContact?" *":" -"),9,66,1,ACCENT,TFT_BLACK);
 }
 void drawTouchDiagnostics(){
  panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("LIVE TOUCH DATA",104,62,1,ACCENT);
@@ -1146,6 +1154,13 @@ void loop(){
  int x=0,y=0;bool down=false;
  if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
  uint32_t now=millis();
+ if(landscapeMode){
+  static uint32_t lastLandscapeTouchPaint=0;
+  if(now-lastLandscapeTouchPaint>=180){
+   lastLandscapeTouchPaint=now;
+   drawLandscapeTouchOverlay();
+  }
+ }
  if(page==Page::TouchDiag){static uint32_t lastTouchDiagPaint=0;if(now-lastTouchDiagPaint>=250){lastTouchDiagPaint=now;drawTouchDiagnostics();}}
  if(down&&!wasDown&&now-lastTap>180){
   lastTap=now;
