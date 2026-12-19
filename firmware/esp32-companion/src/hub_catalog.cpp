@@ -26,8 +26,17 @@ String lastPathPart(const String& value) {
   return slash >= 0 ? value.substring(slash + 1) : value;
 }
 
+String canonicalFm1Product(String product) {
+  product.trim();
+  if (product.length() >= 4 && product.substring(0, 4).equalsIgnoreCase("ota-"))
+    product = product.substring(4);
+  return product;
+}
+
 bool isFm1Product(const String& product) {
-  return product.startsWith("FM-1_") || product.equalsIgnoreCase("FM-1") || product.startsWith("ota-FM-1_");
+  const String canonical = canonicalFm1Product(product);
+  return canonical.equalsIgnoreCase("FM-1") ||
+         canonical.substring(0, 5).equalsIgnoreCase("FM-1_");
 }
 
 bool readEntry(const String& key, JsonObjectConst object, FirmwareEntry& entry) {
