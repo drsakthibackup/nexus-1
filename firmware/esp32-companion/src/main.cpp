@@ -130,25 +130,37 @@ bool selectedSdFirmwareValid=false;
 bool sdDeleteArmed=false;
 bool sdFirmwareFolderFound=false;
 bool sdRescanPending=false;
-void scanSdFirmwareFolder(const String& folder,uint8_t depth){
- if(depth>6)return;
- File dir=SD_MMC.open(folder);
- if(!dir||!dir.isDirectory()){if(dir)dir.close();return;}
- File file=dir.openNextFile();
- while(file){
-  String entryName=String(file.name());
-  String fullPath=entryName.startsWith("/")?entryName:(folder.endsWith("/")?folder+entryName:folder+"/"+entryName);
-  if(file.isDirectory()){
+void scanSdFirmwareFolder(const String& startFolder,uint8_t startDepth){
+ // Walk the SD tree iteratively. Keeping only one directory handle open avoids
+ // exhausting the ESP32 VFS file-descriptor limit on deeply nested folders.
+ std::vector<String> pendingFolders;
+ std::vector<uint8_t> pendingDepths;
+ pendingFolders.push_back(startFolder);
+ pendingDepths.push_back(startDepth);
+ for(size_t folderIndex=0;folderIndex<pendingFolders.size();++folderIndex){
+  const String folder=pendingFolders[folderIndex];
+  const uint8_t depth=pendingDepths[folderIndex];
+  if(depth>6)continue;
+  File dir=SD_MMC.open(folder);
+  if(!dir||!dir.isDirectory()){if(dir)dir.close();continue;}
+  File file=dir.openNextFile();
+  while(file){
+   String entryName=String(file.name());
+   const bool isDirectory=file.isDirectory();
+   String fullPath=entryName.startsWith("/")?entryName:
+     (folder=="/"?String("/") + entryName:(folder.endsWith("/")?folder+entryName:folder+"/"+entryName));
    file.close();
-   scanSdFirmwareFolder(fullPath,depth+1);
-  }else{
-   String lower=fullPath;lower.toLowerCase();
-   if(lower.endsWith(".fwsc"))sdFirmwareFiles.push_back(fullPath);
-   file.close();
+   if(isDirectory){
+    if(depth<6){pendingFolders.push_back(fullPath);pendingDepths.push_back(depth+1);}
+   }else{
+    String lower=fullPath;lower.toLowerCase();
+    if(lower.endsWith(".fwsc"))sdFirmwareFiles.push_back(fullPath);
+   }
+   file=dir.openNextFile();
   }
-  file=dir.openNextFile();
+  dir.close();
+  if((folderIndex&7)==0)yield();
  }
- dir.close();
 }
 
 bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
@@ -184,11 +196,15 @@ void scanSdFirmwareFiles(){
  sdRescanPending=false;
  sdFirmwareFiles.clear();sdFirmwareFolderFound=false;
  if(!sdReady)return;
- File root=SD_MMC.open("/fm1");
+ File root=SD_MMC.open("/");
  if(!root||!root.isDirectory()){if(root)root.close();return;}
  root.close();sdFirmwareFolderFound=true;
- scanSdFirmwareFolder("/fm1",0);
+ // Index every .fwsc package on the card, not only files under /fm1.
+ // This also discovers packages copied manually into other SD folders.
+ scanSdFirmwareFolder("/",0);
  std::sort(sdFirmwareFiles.begin(),sdFirmwareFiles.end(),[](const String&a,const String&b){return a.compareTo(b)<0;});
+ Serial.printf("[NEXUS][SD] Indexed %u FM1 package(s) across SD card\\n",
+               static_cast<unsigned>(sdFirmwareFiles.size()));
 }
 
 const char* pageName(Page p) {
@@ -479,7 +495,7 @@ void drawSD(){
 }
 void drawSwap(){
  panel(10,50,220,36);label("FM1 SWAP LIBRARY",18,61,2,ACCENT);
- String status=sdFirmwareFolderFound?"LOCAL /fm1 PACKAGE STORE":"SD /fm1 FOLDER NOT FOUND";
+ String status=sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD NOT AVAILABLE";
  label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
  label("PACKAGES  "+String(sdFirmwareFiles.size()),16,114,1,MUTED,BG);
  for(uint8_t row=0;row<5;row++){
@@ -499,7 +515,7 @@ void drawHub(){
  panel(10,91,105,28,hubShowSd?ACCENT:PANEL2);label("SD CARD",34,100,1,hubShowSd?TFT_BLACK:WHITE,hubShowSd?ACCENT:PANEL2);
  panel(125,91,105,28,!hubShowSd?ACCENT:PANEL2);label("ONLINE HUB",148,100,1,!hubShowSd?TFT_BLACK:WHITE,!hubShowSd?ACCENT:PANEL2);
  uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
- String status=hubShowSd?(sdFirmwareFolderFound?"LOCAL /fm1 FOLDER":"SD /fm1 FOLDER NOT FOUND"):firmwareHub.status();
+ String status=hubShowSd?(sdFirmwareFolderFound?"SD CARD INDEX READY":"SD CARD NOT AVAILABLE"):firmwareHub.status();
  const uint16_t statusColor=hubShowSd?(sdFirmwareFolderFound?GREEN:AMBER):(firmwareHub.state()==nexus::hub::HubState::Ready?GREEN:AMBER);
  // Show the complete failure reason over two lines instead of hiding it behind
  // the old 34-character truncation while the catalogue parser diagnoses errors.
@@ -517,7 +533,7 @@ void drawHub(){
    if(title.length()>33)title=title.substring(0,33);
    label(title,16,y+6,1,WHITE,PANEL2);
   }else{
-   String empty=hubShowSd?(sdFirmwareFolderFound?"No .fwsc packages found":"Insert card with /fm1 folder"):(count?"":"No online catalogue loaded");
+   String empty=hubShowSd?(sdFirmwareFolderFound?"No .fwsc packages found":"Insert SD card"):(count?"":"No online catalogue loaded");
    if(empty.length()>32)empty=empty.substring(0,32);
    label(empty,16,y+6,1,MUTED,PANEL2);
   }
