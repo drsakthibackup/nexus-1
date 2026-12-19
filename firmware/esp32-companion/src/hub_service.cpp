@@ -1,4 +1,5 @@
 #include "hub_service.h"
+#include "fm1_package_validator.h"
 
 #include <Arduino.h>
 #include <SD_MMC.h>
@@ -839,6 +840,34 @@ void FirmwareHubService::downloadTask() {
     SD_MMC.remove(tempPath);
     setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "SHA-256 mismatch; package rejected"); return;
   }
+
+  // Catalogue SHA-256 proves the downloaded bytes match the publisher's
+  // manifest. Independently validate the FM1 package's own structure and
+  // internal CRCs before promoting it into the usable SD firmware library.
+  setStateStatus(HubState::Downloading, "Checking FM1 image structure and CRCs...");
+  File packageCheck = SD_MMC.open(tempPath, FILE_READ);
+  fm1pkg::ValidationResult packageResult;
+  const bool packageOpened = static_cast<bool>(packageCheck);
+  const bool packageValid = packageOpened &&
+      fm1pkg::validate(packageCheck, packageResult) &&
+      packageResult.integrityValid &&
+      isFm1IndexProduct(String(packageResult.product));
+  if (packageCheck) packageCheck.close();
+  const bool catalogueIdentityMatches =
+      !entry.product.startsWith("FM-1_") ||
+      String(packageResult.product).equalsIgnoreCase(entry.product);
+  if (!packageValid || !catalogueIdentityMatches) {
+    SD_MMC.remove(tempPath);
+    const String reason = !packageOpened ? "cannot reopen downloaded package" :
+        (!packageResult.headerValid ? packageResult.reason :
+         (!packageResult.integrityValid ? packageResult.reason :
+          (!catalogueIdentityMatches ? "FM1 product identity differs from catalogue" :
+           "package is not identified as FM1")));
+    setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed,
+                   "Package rejected: " + reason);
+    return;
+  }
+
   if (!SD_MMC.rename(tempPath, finalPath)) {
     SD_MMC.remove(tempPath);
     setStateStatus(hasCache_ ? HubState::Cached : HubState::Failed, "Verified, but could not save final package"); return;
