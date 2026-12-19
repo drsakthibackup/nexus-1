@@ -604,14 +604,15 @@ void drawMidiSettings(){
  label(usb,18,124,1,nexus::usb::midiConnected()?GREEN:AMBER,PANEL2);
  String device=nexus::usb::deviceName();if(device.length()>30)device=device.substring(0,30);
  label(device.length()?device:"Connect a USB MIDI device",18,137,1,MUTED,PANEL2);
- panel(10,151,220,43);
- label("BLUETOOTH MIDI",18,160,1,WHITE);
- label("NOT IMPLEMENTED YET",18,178,1,AMBER);
+ panel(10,151,220,43,PANEL2);
+ label("USB MIDI INPUT MONITOR",18,158,1,WHITE,PANEL2);
+ char last[16];nexus::usb::midiLastMessage(last,sizeof(last));
+ label("RX "+String(nexus::usb::midiRxEventCount())+"  LAST "+String(last),18,176,1,nexus::usb::midiRxEventCount()?GREEN:MUTED,PANEL2);
  panel(10,200,220,43);
- label("MIDI ROUTING",18,209,1,WHITE);
- label("ROUTING ENGINE NOT ACTIVE",18,227,1,AMBER);
+ label("BLUETOOTH MIDI",18,207,1,WHITE);
+ label("NOT ENABLED ON THIS BUILD",18,225,1,AMBER);
  panel(10,249,220,23,PANEL2);
- label("TOUCH XY MIDI OUTPUT: PLANNED",18,256,1,MUTED,PANEL2);
+ label("ROUTING / XY MIDI: NEXT STAGE",18,256,1,MUTED,PANEL2);
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
@@ -1172,11 +1173,17 @@ void setup(){
  }
 }
 void loop(){
+ static uint32_t lastMidiUiRefresh=0;
+ static uint32_t lastMidiRxShown=0;
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
  static nexus::usb::State lastUsbUiState = nexus::usb::State::Waiting;
  static String lastDockUiStatus = "";
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
+ if(page==Page::MidiSettings && millis()-lastMidiUiRefresh>=250){
+  lastMidiUiRefresh=millis(); const uint32_t rx=nexus::usb::midiRxEventCount();
+  if(rx!=lastMidiRxShown){lastMidiRxShown=rx;drawPage();}
+ }
  const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName());
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
