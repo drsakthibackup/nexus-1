@@ -76,7 +76,7 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Appearance, Startup, UsbSettings, TouchCal, Update };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Appearance, Startup, UsbSettings, TouchCal, Update, Network };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -190,7 +190,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -206,20 +206,22 @@ void header(){
 }
 void nav(){
  ui.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
- const char* names[]={"HOME","FM","HUB","MUSIC","SET"};
- const Page pages[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings};
- for(int i=0;i<5;i++){
-  const int x=i*48;const bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::HubDetail)) || (i==3&&page==Page::XY);
+ const char* names[]={"HOME","FM","HUB","MUSIC","SET","NETWORK"};
+ const Page pages[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};
+ for(int i=0;i<6;i++){
+  const int x=i*40;const bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::HubDetail)) || (i==3&&page==Page::XY);
   const uint16_t ink=a?ACCENT:MUTED;
-  if(a)ui.fillRoundRect(x+1,NAV_Y+3,46,36,5,PANEL2);
-  const int cx=x+24,cy=NAV_Y+13;
-  if(i==0){ui.drawLine(cx-8,cy,cx,cy-7,ink);ui.drawLine(cx,cy-7,cx+8,cy,ink);ui.drawRoundRect(cx-6,cy-1,12,11,1,ink);ui.fillRect(cx-1,cy+4,3,6,ink);}
-  else if(i==1){ui.drawFastVLine(cx-5,cy-7,15,ink);ui.drawFastVLine(cx+5,cy-7,15,ink);ui.drawLine(cx-9,cy-3,cx-5,cy-7,ink);ui.drawLine(cx-1,cy-3,cx-5,cy-7,ink);ui.drawLine(cx+1,cy+3,cx+5,cy+7,ink);ui.drawLine(cx+9,cy+3,cx+5,cy+7,ink);}
-  else if(i==2){ui.drawCircle(cx-5,cy,5,ink);ui.drawCircle(cx+1,cy-3,6,ink);ui.drawCircle(cx+7,cy+1,4,ink);ui.drawFastHLine(cx-9,cy+5,19,ink);}
-  else if(i==3){ui.drawFastVLine(cx+4,cy-8,16,ink);ui.drawFastHLine(cx-3,cy+7,8,ink);ui.fillCircle(cx-4,cy+7,3,ink);ui.drawLine(cx+4,cy-8,cx+9,cy-6,ink);}
-  else{ui.drawCircle(cx,cy,6,ink);ui.fillCircle(cx,cy,2,ink);ui.drawFastHLine(cx-9,cy,3,ink);ui.drawFastHLine(cx+7,cy,3,ink);ui.drawFastVLine(cx,cy-9,3,ink);ui.drawFastVLine(cx,cy+7,3,ink);}
+  if(a)ui.fillRoundRect(x+1,NAV_Y+3,38,36,5,PANEL2);
+  const int cx=x+20,cy=NAV_Y+13;
+  if(i==0){ui.drawLine(cx-7,cy,cx,cy-6,ink);ui.drawLine(cx,cy-6,cx+7,cy,ink);ui.drawRoundRect(cx-5,cy-1,10,10,1,ink);ui.fillRect(cx-1,cy+4,3,5,ink);}
+  else if(i==1){ui.drawFastVLine(cx-4,cy-7,14,ink);ui.drawFastVLine(cx+4,cy-7,14,ink);ui.drawLine(cx-8,cy-3,cx-4,cy-7,ink);ui.drawLine(cx-1,cy-3,cx-4,cy-7,ink);ui.drawLine(cx+1,cy+3,cx+4,cy+7,ink);ui.drawLine(cx+8,cy+3,cx+4,cy+7,ink);}
+  else if(i==2){ui.drawCircle(cx-4,cy,4,ink);ui.drawCircle(cx+1,cy-3,5,ink);ui.drawCircle(cx+6,cy+1,3,ink);ui.drawFastHLine(cx-7,cy+5,15,ink);}
+  else if(i==3){ui.drawFastVLine(cx+3,cy-8,15,ink);ui.drawFastHLine(cx-3,cy+7,7,ink);ui.fillCircle(cx-4,cy+7,3,ink);ui.drawLine(cx+3,cy-8,cx+8,cy-6,ink);}
+  else if(i==4){ui.drawCircle(cx,cy,5,ink);ui.fillCircle(cx,cy,2,ink);ui.drawFastHLine(cx-8,cy,3,ink);ui.drawFastHLine(cx+6,cy,3,ink);ui.drawFastVLine(cx,cy-8,3,ink);ui.drawFastVLine(cx,cy+6,3,ink);}
+  else{ui.drawCircle(cx-5,cy-4,3,ink);ui.drawCircle(cx+5,cy-4,3,ink);ui.drawCircle(cx,cy+6,3,ink);ui.drawLine(cx-3,cy-2,cx-1,cy+3,ink);ui.drawLine(cx+3,cy-2,cx+1,cy+3,ink);}
   ui.setTextSize(1);ui.setTextColor(a?ACCENT:MUTED,a?PANEL2:TFT_BLACK);
-  ui.setCursor(x+(48-ui.textWidth(names[i]))/2,NAV_Y+27);ui.print(names[i]);
+  const char* navLabel=(i==5)?"NET":names[i];
+  ui.setCursor(x+(40-ui.textWidth(navLabel))/2,NAV_Y+27);ui.print(navLabel);
  }
 }
 void rowStatus(int y,const char* name,bool ok,const String& detail){
@@ -670,6 +672,20 @@ void drawTouchCal(){
  ui.drawFastHLine(x-19,y,39,GREEN);ui.drawFastVLine(x,y-19,39,GREEN);
  label(touchCalMessage,16,260,1,AMBER,BG);
 }
+void drawNetwork(){
+ panel(10,50,220,36);
+ label("NEXUS NETWORK",18,62,2,ACCENT);
+ panel(10,94,220,48,PANEL2);
+ label(wifiService.connected()?"WI-FI CONNECTED":"CONNECT WI-FI FIRST",20,105,1,wifiService.connected()?GREEN:AMBER,PANEL2);
+ label("Community services are planned.",20,122,1,MUTED,PANEL2);
+ const char* features[]={"NOW TUNING","TUNE WITH A FRIEND","ROOMS & CHANNELS","STATION DISCOVERY","MESSAGES & REACTIONS"};
+ for(uint8_t i=0;i<5;i++){
+  const int y=151+i*24;
+  panel(10,y,220,20);
+  label(String(i+1)+". "+features[i],17,y+6,1,WHITE);
+ }
+ label("NETWORK FEATURES COMING SOON",23,274,1,ACCENT,BG);
+}
 void drawWifi(){
  panel(10,50,220,29);
  label(wifiStateText(),16,60,1,wifiService.connected()?GREEN:AMBER);
@@ -739,11 +755,11 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_Y){int i=x/48;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings};if(i>=0&&i<5){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
+ if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};if(i>=0&&i<6){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Music){
   if(y>=98&&y<146){page=Page::XY;drawPage();return;}
   return;
