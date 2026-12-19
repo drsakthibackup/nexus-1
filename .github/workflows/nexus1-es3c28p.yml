@@ -6,18 +6,20 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
+  group: "nexus1-${{ github.ref }}"
   cancel-in-progress: true
 
 on:
   push:
     paths:
       - "firmware/esp32-companion/**"
+      - "shared/protocol/**"
       - "site/**"
       - ".github/workflows/nexus1-es3c28p.yml"
   pull_request:
     paths:
       - "firmware/esp32-companion/**"
+      - "shared/protocol/**"
       - ".github/workflows/nexus1-es3c28p.yml"
   workflow_dispatch:
 
@@ -26,6 +28,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Run FM1 Dock SysEx codec tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ishared/protocol shared/protocol/tests/fm1dock_sysex_test.cpp -o /tmp/nexus1-protocol-test
+          /tmp/nexus1-protocol-test
+      - name: Run FM1 package validator fixture tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/tests/fakes -Ifirmware/esp32-companion/src firmware/esp32-companion/src/fm1_package_validator.cpp firmware/esp32-companion/tests/fm1_package_validator_test.cpp -o /tmp/nexus1-fm1-package-test
+          /tmp/nexus1-fm1-package-test
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
@@ -41,22 +51,86 @@ jobs:
       - name: Build ES3C28P
         working-directory: firmware/esp32-companion
         run: pio run -e es3c28p
+      - name: Verify bootloader rollback and OTA startup confirmation
+        working-directory: firmware/esp32-companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f sdkconfig.rollback
+          grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.rollback
+          python - <<'PY'
+          from pathlib import Path
+          candidates = []
+          for path in Path(".").rglob("*"):
+              if path.is_file() and path.name in {"sdkconfig", "sdkconfig.es3c28p"} and ".git" not in path.parts:
+                  try:
+                      if "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y" in path.read_text(errors="ignore").splitlines():
+                          candidates.append(path)
+                  except OSError:
+                      pass
+          if not candidates:
+              raise SystemExit("Generated SDK config does not contain bootloader rollback enable")
+          for path in candidates:
+              print(f"Verified rollback enabled: {path}")
+          PY
+          grep -q 'esp_ota_mark_app_valid_cancel_rollback' src/main.cpp
+          grep -q 'ESP_OTA_IMG_PENDING_VERIFY' src/main.cpp
+          echo "Rollback configuration and application confirmation source checks passed."
+          echo "Bootloader artifact:"
+          test -s .pio/build/es3c28p/bootloader.bin
       - name: Assemble complete flash package
         shell: bash
         run: |
           set -euo pipefail
           BUILD="firmware/esp32-companion/.pio/build/es3c28p"
           OUT="nexus1-es3c28p-hardware-test"
+          SOURCE_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}"
           mkdir -p "$OUT"
           cp "$BUILD/bootloader.bin" "$OUT/"
           cp "$BUILD/partitions.bin" "$OUT/"
           cp "$BUILD/firmware.bin" "$OUT/"
+          cp "$BUILD/firmware.bin" "$OUT/nexus1-es3c28p-ota.bin"
           cp "$BUILD/firmware.elf" "$OUT/"
           cp "$BUILD/firmware.factory.bin" "$OUT/nexus1-es3c28p-merged.bin"
           mkdir -p site/firmware
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-0.3.4-merged.bin
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-build27.bin
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-merged.bin
+          cp "$BUILD/firmware.bin" site/firmware/nexus1-es3c28p-ota.bin
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          image = Path("site/firmware/nexus1-es3c28p-ota.bin")
+          data = image.read_bytes()
+          manifest = {
+              "board": "es3c28p",
+              "version": "0.3.5",
+              "build": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "notes": "NEXUS-1 OTA-enabled release. Compatible firmware updates can be installed over Wi-Fi."
+          }
+          payload = json.dumps(manifest, indent=2) + "\n"
+          Path("site/ota-es3c28p.json").write_text(payload)
+          Path("nexus1-es3c28p-hardware-test/OTA-MANIFEST.json").write_text(payload)
+          installer_manifest = {
+              "$schema": "https://esphome.github.io/esp-web-tools/manifest.schema.json",
+              "name": "NEXUS-1 ES3C28P Hardware Test",
+              "version": "0.3.5",
+              "new_install_prompt_erase": True,
+              "builds": [{
+                  "chipFamily": "ESP32-S3",
+                  "parts": [{
+                      "path": "firmware/nexus1-es3c28p-merged.bin",
+                      "offset": 0
+                  }]
+              }]
+          }
+          Path("site/manifest-es3c28p.json").write_text(
+              json.dumps(installer_manifest, indent=2) + "\n"
+          )
+          PY
           cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
           NEXUS-1 ES3C28P hardware-test build
 
@@ -73,19 +147,31 @@ jobs:
           - partitions.bin at 0x8000
           - firmware.bin at 0x10000
 
+          This is the one-time migration image. It installs dual-slot OTA partitions and the Firmware Update screen.
+          After this USB installation, compatible NEXUS-1 releases can be checked and installed from Settings > Firmware Update over Wi-Fi.
           First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
           After flashing, open serial monitor at 115200 baud.
-          USB host detection is enabled: NEXUS-1 hands the ESP32-S3 USB PHY to TinyUSB host mode after startup and scans for USB-MIDI devices. The screen reports generic MIDI/FM1 detection when a matching product descriptor is available. This is detection-only: no MIDI/SysEx commands, firmware transfer, or engine deployment are performed. USB CDC serial may stop when host mode starts; use the on-screen status indicators.
+          USB host mode is enabled. NEXUS-1 scans for USB-MIDI devices and identifies FM1 devices from their product descriptor.
+          For a matching FM1 device running compatible fm1-dock firmware, NEXUS-1 sends one read-only SysEx HELLO request and validates the matching HELLO response. The Hardware Test page reports the read-only session status.
+          No MIDI performance/control routing, preset/module listing, FM1 RAM-menu loading, firmware installation/backup/restore, engine deployment, or FM1 flash/write/delete/activation commands are performed by this build. The Hub's package download only saves a size- and SHA-256-verified .fwsc file to SD; it does not install it.
+          The Firmware Hub refreshes and caches the HTTPS catalogue, lists local .fwsc packages, and supports a separate verified package download to /fm1/. Downloads are checked for HTTPS URL, safe .fwsc filename, catalogue size, exact byte count, and SHA-256 before promotion from a .part file. Downloading does not install or flash the FM1.
+          USB CDC serial may stop when host mode starts; use the on-screen status indicators.
           EOF
           cat > "$OUT/BUILD-MANIFEST.txt" <<EOF
           Target: DIYMORE / LCDWIKI ES3C28P
           PlatformIO environment: es3c28p
           Framework: Arduino ESP32
           Flash: 16MB
-          Build commit: ${GITHUB_SHA}
-          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB host MIDI-device enumeration and FM1 product-name detection
-          Not implemented: MIDI/SysEx control, firmware transfer/deployment, live MIDI monitor/transmit
+          CI build commit (GITHUB_SHA): ${GITHUB_SHA}
+          Source commit: ${SOURCE_COMMIT}
+          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, and read-only fm1-dock HELLO request/response validation
+          Firmware Hub scope: HTTPS catalogue refresh/cache, local .fwsc indexing, and verified package download to SD; no FM1 installation/flash
+          NEXUS-1 updater: dual-slot ESP32 OTA, HTTPS manifest/image, SHA-256 verification; physical OTA test NOT PERFORMED by CI
+          Not implemented: MIDI performance/control routing, preset/module listing, live MIDI monitor/transmit, FM1 RAM-menu loading, firmware installation/backup/restore, or FM1 flash/write/delete/activation operations
+          Protocol compatibility: read-only HELLO requires compatible fm1-dock firmware on the FM1
           USB host hardware validation: NOT PERFORMED by CI
+          FM1 HELLO hardware validation: NOT PERFORMED by CI
+          Firmware Hub SD/HTTPS hardware validation: NOT PERFORMED by CI
           Physical hardware validation: NOT PERFORMED by CI
           EOF
           cd "$OUT"
@@ -96,15 +182,19 @@ jobs:
           path: nexus1-es3c28p-hardware-test.zip
           if-no-files-found: error
 
+      - name: Stamp installer with the deployed build number
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
+        run: sed -i "s/__BUILD_NUMBER__/${GITHUB_RUN_NUMBER}/g" site/index.html
+
       - name: Upload GitHub Pages site
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
           # Unique per attempt: reruns cannot leave multiple "github-pages" artifacts.
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy installer website
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
         id: deployment
         uses: actions/deploy-pages@v4
         with:

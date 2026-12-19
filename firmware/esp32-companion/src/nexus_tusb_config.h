@@ -21,8 +21,15 @@
 #undef CFG_TUH_MIDI
 #define CFG_TUH_MIDI 4
 
+// FM1 ROM bootloader enumerates as USB Mass Storage. M1 only detects it;
+// no SCSI read/write commands are issued in this milestone.
+#undef CFG_TUH_MSC
+#define CFG_TUH_MSC 1
+#undef CFG_TUH_MSC_MAXLUN
+#define CFG_TUH_MSC_MAXLUN 1
+
 #undef CFG_TUH_MIDI_STREAM_API
-#define CFG_TUH_MIDI_STREAM_API 0
+#define CFG_TUH_MIDI_STREAM_API 1
 
 // Reserve endpoint capacity for hub + MIDI class endpoints.
 #undef CFG_TUH_DWC2_ENDPOINT_MAX
