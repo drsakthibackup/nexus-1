@@ -302,11 +302,34 @@ bool solveTouchCalibration(){
 }
 void captureTouchCalibration(){
  if(touchCalStep>=4)return;
- if(!rawTouchRead(touchCalRaw[touchCalStep].x,touchCalRaw[touchCalStep].y))return;
+ // Sample several frames while the finger is held still. A single FT6336
+ // frame can be noisy during touch-down, especially near the screen edges.
+ int samplesX[5],samplesY[5];
+ uint8_t count=0;
+ for(uint8_t i=0;i<5;i++){
+  int sx=0,sy=0;
+  if(rawTouchRead(sx,sy)){samplesX[count]=sx;samplesY[count]=sy;count++;}
+  delay(8);
+ }
+ if(count<4){
+  touchCalMessage="Hold on the target and tap again.";
+  drawPage();
+  return;
+ }
+ for(uint8_t i=0;i<count;i++){
+  for(uint8_t j=i+1;j<count;j++){
+   if(samplesX[j]<samplesX[i]){int t=samplesX[i];samplesX[i]=samplesX[j];samplesX[j]=t;}
+   if(samplesY[j]<samplesY[i]){int t=samplesY[i];samplesY[i]=samplesY[j];samplesY[j]=t;}
+  }
+ }
+ touchCalRaw[touchCalStep].x=samplesX[count/2];
+ touchCalRaw[touchCalStep].y=samplesY[count/2];
  touchCalStep++;
  if(touchCalStep==4){
   if(solveTouchCalibration()){touchCalSaved=true;touchCalMessage="Calibration saved successfully.";}
   else{touchCalStep=0;touchCalMessage="Points did not match. Try again.";}
+ }else{
+  touchCalMessage="Point captured. Move to the next target.";
  }
  drawPage();
 }
@@ -631,7 +654,7 @@ void drawUsbSettings(){
  label("CDC serial remains available in device mode",14,246,1,MUTED,BG);
 }
 void drawTouchCal(){
- panel(10,50,220,38);label("TOUCH CALIBRATION",18,62,2,ACCENT);
+ panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("TOUCH CALIBRATION",91,62,1,ACCENT);
  if(touchCalSaved){
   panel(10,104,220,80,PANEL2);
   label("CALIBRATION SAVED",25,123,2,GREEN,PANEL2);
@@ -639,7 +662,7 @@ void drawTouchCal(){
   panel(10,224,220,34,ACCENT);label("DONE - BACK TO SETTINGS",31,236,1,TFT_BLACK,ACCENT);
   return;
  }
- label("Tap the target centre",48,99,1,MUTED,BG);
+ label("Hold finger on target centre",35,99,1,MUTED,BG);
  label("POINT "+String(touchCalStep+1)+" / 4",84,116,1,WHITE,BG);
  const int x=TOUCH_CAL_X[min<uint8_t>(touchCalStep,3)];
  const int y=TOUCH_CAL_Y[min<uint8_t>(touchCalStep,3)];
@@ -1072,7 +1095,7 @@ void loop(){
  uint32_t now=millis();
  if(down&&!wasDown&&now-lastTap>180){
   lastTap=now;
-  if(page==Page::TouchCal&&!touchCalSaved){captureTouchCalibration();wasDown=down;delay(1);return;}
+  if(page==Page::TouchCal&&!touchCalSaved){if(y<45&&x<85){page=Page::Settings;drawPage();}else captureTouchCalibration();wasDown=down;delay(1);return;}
   // Defer Hub-list activation until finger-up so a drag never opens a row.
   hubListGesture=(page==Page::Hub && x>=10 && x<=230 && y>=158 && y<224);
   settingsListGesture=(page==Page::Settings && x>=10 && x<=230 && y>=91 && y<266);
