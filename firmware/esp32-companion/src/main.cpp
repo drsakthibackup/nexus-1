@@ -76,7 +76,7 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Appearance, Startup, UsbSettings, Recovery, TouchCal, Update, Network, TouchDiag };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, MidiSettings, Settings, Wifi, Display, Appearance, Startup, UsbSettings, Recovery, TouchCal, Update, Network, TouchDiag };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -208,7 +208,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::Recovery:return "FM1 BACKUP & RECOVERY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";case Page::TouchDiag:return "TOUCH DIAGNOSTICS";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::MidiSettings:return "MIDI CONTROL";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::Recovery:return "FM1 BACKUP & RECOVERY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";case Page::TouchDiag:return "TOUCH DIAGNOSTICS";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -588,9 +588,30 @@ void drawHubDetail(){
 }
 void drawMusic(){
  panel(10,50,220,38);label("MUSIC CONTROL",18,62,2,ACCENT);
- panel(10,98,220,48,PANEL2);label("XY CONTROL",20,108,2,WHITE,PANEL2);label("LIVE TOUCH / X-Y PAD",20,130,1,GREEN,PANEL2);
- panel(10,154,220,48);label("SEQUENCER",20,164,2,MUTED);label("STEP SEQUENCER  •  COMING NEXT",20,186,1,MUTED);
- panel(10,210,220,48);label("CHORD PLAYER",20,220,2,MUTED);label("CHORDS / PROGRESSION  •  NEXT",20,242,1,MUTED);
+ panel(10,94,220,40,PANEL2);label("XY CONTROL",20,102,2,WHITE,PANEL2);label("LIVE TOUCH / X-Y PAD",20,120,1,GREEN,PANEL2);
+ panel(10,139,220,40,PANEL2);label("MIDI CONTROL",20,147,2,WHITE,PANEL2);label("USB / BLUETOOTH / ROUTING",20,165,1,ACCENT,PANEL2);
+ panel(10,184,220,40);label("SEQUENCER",20,192,2,MUTED);label("STEP SEQUENCER  •  COMING NEXT",20,210,1,MUTED);
+ panel(10,229,220,40);label("CHORD PLAYER",20,237,2,MUTED);label("CHORDS / PROGRESSION  •  NEXT",20,255,1,MUTED);
+}
+void drawMidiSettings(){
+ panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("MIDI CONTROL",104,62,2,ACCENT);
+ panel(10,96,220,49,PANEL2);
+ label("USB MIDI HOST",18,105,1,MUTED,PANEL2);
+ String usb=nexus::usb::state()==nexus::usb::State::Fm1Found?"FM1 USB MIDI":
+   nexus::usb::midiConnected()?"USB MIDI DEVICE":
+   nexus::usb::state()==nexus::usb::State::HostReady?"HOST READY - NO DEVICE":
+   nexus::usb::statusText();
+ label(usb,18,124,1,nexus::usb::midiConnected()?GREEN:AMBER,PANEL2);
+ String device=nexus::usb::deviceName();if(device.length()>30)device=device.substring(0,30);
+ label(device.length()?device:"Connect a USB MIDI device",18,137,1,MUTED,PANEL2);
+ panel(10,151,220,43);
+ label("BLUETOOTH MIDI",18,160,1,WHITE);
+ label("NOT IMPLEMENTED YET",18,178,1,AMBER);
+ panel(10,200,220,43);
+ label("MIDI ROUTING",18,209,1,WHITE);
+ label("ROUTING ENGINE NOT ACTIVE",18,227,1,AMBER);
+ panel(10,249,220,23,PANEL2);
+ label("TOUCH XY MIDI OUTPUT: PLANNED",18,256,1,MUTED,PANEL2);
 }
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
@@ -837,15 +858,17 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::Recovery:drawRecovery();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;case Page::TouchDiag:drawTouchDiagnostics();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::MidiSettings:drawMidiSettings();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::Recovery:drawRecovery();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;case Page::TouchDiag:drawTouchDiagnostics();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
  if(y>=NAV_TOUCH_Y){int navX=constrain(x,0,SW-1);int i=navX/40;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};if(i>=0&&i<6){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Music){
-  if(y>=98&&y<146){page=Page::XY;drawPage();return;}
+  if(y>=94&&y<134){page=Page::XY;drawPage();return;}
+  if(y>=139&&y<179){page=Page::MidiSettings;drawPage();return;}
   return;
  }
+ if(page==Page::MidiSettings&&y<45){page=Page::Music;drawPage();return;}
  if(page==Page::XY&&y<45){page=Page::Music;drawPage();return;}
  if(page==Page::Home){
   if(y>=54&&y<=120){page=Page::Dock;drawPage();return;}
