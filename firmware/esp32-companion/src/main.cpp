@@ -185,13 +185,13 @@ void header(){
 }
 void nav(){
  ui.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
- const char* names[]={"HOME","TEST","SD","HUB","XY","SET"};
- const Page pages[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};
- for(int i=0;i<6;i++){
-  int x=i*40; bool a=page==pages[i];
-  if(a)ui.fillRoundRect(x+1,NAV_Y+4,38,34,5,PANEL2);
+ const char* names[]={"HOME","FM SWAP","HUB","SET"};
+ const Page pages[]={Page::Home,Page::Dock,Page::Hub,Page::Settings};
+ for(int i=0;i<4;i++){
+  int x=i*60; bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::HubDetail));
+  if(a)ui.fillRoundRect(x+2,NAV_Y+4,56,34,5,PANEL2);
   ui.setTextSize(1);ui.setTextColor(a?ACCENT:MUTED,a?PANEL2:TFT_BLACK);
-  ui.setCursor(x+(40-ui.textWidth(names[i]))/2,NAV_Y+17);ui.print(names[i]);
+  ui.setCursor(x+(60-ui.textWidth(names[i]))/2,NAV_Y+17);ui.print(names[i]);
  }
 }
 void rowStatus(int y,const char* name,bool ok,const String& detail){
@@ -450,24 +450,24 @@ void drawWifiKey(const String& key,int x,int y,int w){
 void drawSettings(){
  panel(10,50,220,38); label("SETTINGS",18,62,2,ACCENT);
  label("SWIPE TO SCROLL",142,76,1,MUTED,BG);
- const char* names[]={"Wi-Fi & Network","Display & Orientation","Brightness & Theme","Touch Calibration","Firmware Hub","Startup & Navigation","Firmware Update","USB & Computer"};
+ const char* names[]={"Wi-Fi & Network","Display & Orientation","Brightness & Theme","Touch Calibration","Firmware Hub","Startup & Navigation","Firmware Update","USB & Computer","System Diagnostics"};
  const char* detail[]={
   wifiService.connected()?"CONNECTED":"NETWORK SETUP",
   "PORTRAIT / LANDSCAPE","DISPLAY APPEARANCE","TOUCHSCREEN SETUP",
-  "AUTO REFRESH / CACHE","DEFAULT START PAGE","CHECK / INSTALL OTA","USB DISK / SERIAL"
+  "AUTO REFRESH / CACHE","DEFAULT START PAGE","CHECK / INSTALL OTA","USB DISK / SERIAL","TOUCH / SD / USB TESTS"
  };
  for(uint8_t row=0;row<5;row++){
   const uint8_t index=settingsScrollIndex+row;
   const int y=91+row*35;
-  if(index>=8)break;
-  const bool active=(index==0||index==6);
+  if(index>=9)break;
+  const bool active=(index==0||index==6||index==8);
   panel(10,y,220,31,active?PANEL2:PANEL);
   label(names[index],17,y+5,1,active?WHITE:MUTED,active?PANEL2:PANEL);
   String sub=detail[index];if(sub.length()>25)sub=sub.substring(0,25);
   label(sub,17,y+18,1,active?(wifiService.connected()?GREEN:AMBER):MUTED,active?PANEL2:PANEL);
   if(active)label(">",214,y+11,1,ACCENT,PANEL2);
  }
- label(String(settingsScrollIndex+1)+"/4",185,270,1,MUTED,BG);
+ label(String(settingsScrollIndex+1)+"/5",185,270,1,MUTED,BG);
 }
 void drawUpdate(){
   panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("FIRMWARE UPDATE",88,62,1,ACCENT);
@@ -569,7 +569,7 @@ void drawPage(){
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Tests,Page::SD,Page::Hub,Page::XY,Page::Settings};if(i>=0&&i<6){page=p[i];if((page==Page::SD||page==Page::Hub)&&!sdReady)checkSD();if(page==Page::SD|| (page==Page::Hub&&hubShowSd))scanSdFirmwareFiles();drawPage();}return;}
+ if(y>=NAV_Y){int i=x/60;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Settings};if(i>=0&&i<4){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Home){
   if(y>=54&&y<=120){page=Page::Dock;drawPage();return;}
   if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdReady)checkSD();hubShowSd=false;hubScrollIndex=0;drawPage();return;}
@@ -677,7 +677,8 @@ void onTap(int x,int y){
    if(index==0){page=Page::Wifi;wifiShowNetworks=true;drawPage();return;}
    if(index==1){page=Page::Display;drawPage();return;}
    if(index==6){page=Page::Update;drawPage();return;}
-   // Other categories remain inactive until their hardware-backed controls are implemented.
+   if(index==8){page=Page::Tests;drawPage();return;}
+   // Remaining settings will be enabled as their hardware-backed controls are implemented.
    return;
   }
  }
@@ -891,7 +892,7 @@ void loop(){
   if(settingsListMoved){
    const int deltaY=settingsTouchStartY-settingsTouchLastY;
    const int steps=max(1,(abs(deltaY)+34)/35);
-   const uint8_t maxOffset=3;
+   const uint8_t maxOffset=4;
    if(deltaY>0)settingsScrollIndex=min<uint8_t>(maxOffset,settingsScrollIndex+steps);
    else if(deltaY<0)settingsScrollIndex=settingsScrollIndex>steps?settingsScrollIndex-steps:0;
    drawPage();
