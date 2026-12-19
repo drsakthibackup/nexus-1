@@ -32,7 +32,7 @@
 
 namespace {
 constexpr uint8_t TOUCH_ADDR = 0x38;
-constexpr int SW = 240, SH = 320, HEADER_H = 42, NAV_Y = 278;
+constexpr int SW = 240, SH = 320, HEADER_H = 42, NAV_Y = 278, NAV_TOUCH_Y = 268;
 uint16_t BG=0x0841, PANEL=0x10A2, PANEL2=0x18E3, ACCENT=0x07FF;
 uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
@@ -759,7 +759,7 @@ void drawPage(){
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_Y){int i=x/40;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};if(i>=0&&i<6){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
+ if(y>=NAV_TOUCH_Y){int navX=constrain(x,0,SW-1);int i=navX/40;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};if(i>=0&&i<6){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::Music){
   if(y>=98&&y<146){page=Page::XY;drawPage();return;}
   return;
