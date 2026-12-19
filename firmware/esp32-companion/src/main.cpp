@@ -257,12 +257,15 @@ bool touchRead(int& x,int& y){
 }
 void loadTouchCalibration(){
  preferences.begin("nexus1",true);
- touchCalValid=preferences.getBool("touchCal",false);
- touchCalForLandscape=preferences.getBool("tcWide",false);
- touchCalValid=touchCalValid&&(touchCalForLandscape==landscapeMode);
+ const char* suffix=landscapeMode?"W":"P";
+ String validKey=String("tcValid")+suffix;
+ String keyA=String("tcA")+suffix,keyB=String("tcB")+suffix,keyC=String("tcC")+suffix;
+ String keyD=String("tcD")+suffix,keyE=String("tcE")+suffix,keyF=String("tcF")+suffix;
+ touchCalValid=preferences.getBool(validKey.c_str(),false);
+ touchCalForLandscape=landscapeMode;
  if(touchCalValid){
-  touchCalA=preferences.getFloat("tcA",1);touchCalB=preferences.getFloat("tcB",0);touchCalC=preferences.getFloat("tcC",0);
-  touchCalD=preferences.getFloat("tcD",0);touchCalE=preferences.getFloat("tcE",1);touchCalF=preferences.getFloat("tcF",0);
+  touchCalA=preferences.getFloat(keyA.c_str(),1);touchCalB=preferences.getFloat(keyB.c_str(),0);touchCalC=preferences.getFloat(keyC.c_str(),0);
+  touchCalD=preferences.getFloat(keyD.c_str(),0);touchCalE=preferences.getFloat(keyE.c_str(),1);touchCalF=preferences.getFloat(keyF.c_str(),0);
  }
  preferences.end();
 }
@@ -285,12 +288,15 @@ bool solveTouchCalibration(){
  const float checkY=touchCalD*touchCalRaw[2].x+touchCalE*touchCalRaw[2].y+touchCalF;
  if(hypotf(checkX-TOUCH_CAL_X[2],checkY-TOUCH_CAL_Y[2])>42.0f)return false;
  preferences.begin("nexus1",false);
- preferences.putBool("touchCal",true);
- preferences.putBool("tcWide",landscapeMode);
- touchCalForLandscape=landscapeMode;
- preferences.putFloat("tcA",touchCalA);preferences.putFloat("tcB",touchCalB);preferences.putFloat("tcC",touchCalC);
- preferences.putFloat("tcD",touchCalD);preferences.putFloat("tcE",touchCalE);preferences.putFloat("tcF",touchCalF);
+ const char* suffix=landscapeMode?"W":"P";
+ String validKey=String("tcValid")+suffix;
+ String keyA=String("tcA")+suffix,keyB=String("tcB")+suffix,keyC=String("tcC")+suffix;
+ String keyD=String("tcD")+suffix,keyE=String("tcE")+suffix,keyF=String("tcF")+suffix;
+ preferences.putBool(validKey.c_str(),true);
+ preferences.putFloat(keyA.c_str(),touchCalA);preferences.putFloat(keyB.c_str(),touchCalB);preferences.putFloat(keyC.c_str(),touchCalC);
+ preferences.putFloat(keyD.c_str(),touchCalD);preferences.putFloat(keyE.c_str(),touchCalE);preferences.putFloat(keyF.c_str(),touchCalF);
  preferences.end();
+ touchCalForLandscape=landscapeMode;
  touchCalValid=true;
  return true;
 }
@@ -569,6 +575,8 @@ void drawUpdate(){
   label("CURRENT BUILD  "+String(otaUpdater.currentBuild()),18,106,1,WHITE);
   String st=otaUpdater.status();if(st.length()>34)st=st.substring(0,34);
   label("STATUS: "+st,18,124,1,otaUpdater.state()==nexus::ota::State::Failed?AMBER:GREEN);
+  if(otaUpdater.state()==nexus::ota::State::UpToDate)label("NO NEWER BUILD AVAILABLE",18,178,1,GREEN,BG);
+  else if(otaUpdater.state()==nexus::ota::State::Available)label("READY TO DOWNLOAD / INSTALL",18,178,1,GREEN,BG);
   if(otaUpdater.latestBuild()){
    label("LATEST  "+String(otaUpdater.latestBuild())+"  "+otaUpdater.version(),18,151,1,ACCENT,BG);
    String note=otaUpdater.notes();if(note.length()>34)note=note.substring(0,34);
