@@ -9,6 +9,7 @@
 #include "hub_wifi.h"
 #include "usb_host.h"
 #include "fm1dock_session.h"
+#include "fm1_package_validator.h"
 #include "hub_service.h"
 #include "ota_update.h"
 #include <WiFi.h>
@@ -127,6 +128,8 @@ String selectedSdFirmwarePath;
 String selectedSdFirmwareProduct;
 uint32_t selectedSdFirmwareSize=0;
 bool selectedSdFirmwareValid=false;
+bool selectedSdValidationAttempted=false;
+nexus::fm1pkg::ValidationResult selectedSdValidation;
 bool sdDeleteArmed=false;
 bool sdFirmwareFolderFound=false;
 bool sdRescanPending=false;
@@ -576,7 +579,7 @@ void drawHubDetail(){
   info("FILE SIZE",String(selectedSdFirmwareSize)+" bytes");
   info("DEVICE ID",selectedSdFirmwareProduct);
   info("IDENTITY",selectedSdFirmwareValid?"HEADER PARSED":"NOT RECOGNISED");
-  info("INTEGRITY","NOT VERIFIED");
+  info("INTEGRITY",selectedSdValidationAttempted?String(selectedSdValidation.reason):"NOT CHECKED");
   info("COMPATIBILITY","NOT CHECKED");
  }else{
   info("AUTHOR",selectedHubEntry.author);
@@ -592,7 +595,7 @@ void drawHubDetail(){
   label(status,16,218,1,firmwareHub.state()==nexus::hub::HubState::Failed?AMBER:MUTED,BG);
  }
  panel(10,224,220,20,PANEL);
- label(selectedSdFirmwarePath.length()?"INSTALL FM1  •  LOCKED":"FLASH FM1  •  LOCKED",18,230,1,AMBER,PANEL);
+ label(selectedSdFirmwarePath.length()?"VALIDATE PACKAGE":"FLASH FM1  •  LOCKED",18,230,1,selectedSdFirmwarePath.length()?ACCENT:AMBER,PANEL);
  panel(10,250,68,22,PANEL2);label("BACK",29,257,1,ACCENT,PANEL2);
  if(selectedSdFirmwarePath.length()){
   panel(86,250,144,22,sdDeleteArmed?AMBER:PANEL2);
@@ -921,6 +924,7 @@ void onTap(int x,int y){
    if(index<sdFirmwareFiles.size()){
     selectedSdFirmwarePath=sdFirmwareFiles[index];
     selectedSdFirmwareProduct="";selectedSdFirmwareSize=0;
+    selectedSdValidationAttempted=false;selectedSdValidation=nexus::fm1pkg::ValidationResult{};
     selectedSdFirmwareValid=readSdPackageHeader(selectedSdFirmwarePath,selectedSdFirmwareProduct,selectedSdFirmwareSize);
     sdDeleteArmed=false;detailReturnPage=Page::Swap;page=Page::HubDetail;drawPage();return;
    }
@@ -943,6 +947,7 @@ void onTap(int x,int y){
      selectedSdFirmwarePath=sdFirmwareFiles[index];
      selectedSdFirmwareProduct="";
      selectedSdFirmwareSize=0;
+     selectedSdValidationAttempted=false;selectedSdValidation=nexus::fm1pkg::ValidationResult{};
      selectedSdFirmwareValid=readSdPackageHeader(selectedSdFirmwarePath,selectedSdFirmwareProduct,selectedSdFirmwareSize);
      sdDeleteArmed=false;
     }
@@ -962,6 +967,23 @@ void onTap(int x,int y){
   }
  }
  if(page==Page::HubDetail){
+  if(selectedSdFirmwarePath.length()&&y>=224&&y<246){
+   if(firmwareHub.busy()){Serial.println("[NEXUS][FM1] validation deferred while Hub is busy");drawPage();return;}
+   File package=SD_MMC.open(selectedSdFirmwarePath,FILE_READ);
+   selectedSdValidationAttempted=true;
+   if(package){
+    nexus::fm1pkg::validate(package,selectedSdValidation);
+    package.close();
+   }else{
+    selectedSdValidation=nexus::fm1pkg::ValidationResult{};
+    selectedSdValidation.reason="CANNOT OPEN FILE";
+   }
+   Serial.printf("[NEXUS][FM1] package validation: %s; product=%s; bytes=%lu; blocks=%lu\\n",
+     selectedSdValidation.reason,selectedSdValidation.product,
+     static_cast<unsigned long>(selectedSdValidation.fileSize),
+     static_cast<unsigned long>(selectedSdValidation.interleaveBlocks));
+   drawPage();return;
+  }
   if(y>=248&&y<276&&x<82){page=detailReturnPage;sdDeleteArmed=false;drawPage();return;}
   if(selectedSdFirmwarePath.length()&&y>=248&&y<276&&x>=86){
    if(!sdDeleteArmed){sdDeleteArmed=true;drawPage();return;}
