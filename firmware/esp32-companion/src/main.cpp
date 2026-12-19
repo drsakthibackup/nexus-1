@@ -438,14 +438,6 @@ void drawTests(){
         ? "HELLO OK P"+String(nexus::dock::protocolVersion())+" ABI"+String(nexus::dock::abiVersion())+" MOD"+String(nexus::dock::moduleCount())
         : String(nexus::dock::statusText()));
 }
-void drawLandscapeTouchOverlay(){
- // Temporary field diagnostic: visible on every landscape page so the user
- // does not need to navigate through an unreliable touch interface.
- panel(4,44,232,39,TFT_BLACK);
- label("RAW "+String(lastRawTouchX)+","+String(lastRawTouchY),9,49,1,WHITE,TFT_BLACK);
- label("UI  "+String(lastMappedTouchX)+","+String(lastMappedTouchY)+
-       (lastTouchContact?" *":" -"),9,66,1,ACCENT,TFT_BLACK);
-}
 void drawTouchDiagnostics(){
  panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("LIVE TOUCH DATA",104,62,1,ACCENT);
  panel(10,98,220,46,PANEL2);
@@ -1156,13 +1148,6 @@ void loop(){
  int x=0,y=0;bool down=false;
  if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
  uint32_t now=millis();
- if(landscapeMode){
-  static uint32_t lastLandscapeTouchPaint=0;
-  if(now-lastLandscapeTouchPaint>=180){
-   lastLandscapeTouchPaint=now;
-   drawLandscapeTouchOverlay();
-  }
- }
  if(page==Page::TouchDiag){static uint32_t lastTouchDiagPaint=0;if(now-lastTouchDiagPaint>=250){lastTouchDiagPaint=now;drawTouchDiagnostics();}}
  if(down&&!wasDown&&now-lastTap>180){
   lastTap=now;
