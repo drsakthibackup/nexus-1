@@ -7,6 +7,9 @@
 #include <vector>
 
 namespace {
+constexpr size_t kBlocks=20, kBlock=48, kKeep=47;
+constexpr size_t kLogicalSize=1024, kPrefix=kBlocks*kKeep;
+
 uint16_t crc16(const uint8_t* p, size_t n, uint16_t crc=0) {
   while (n--) {
     crc ^= static_cast<uint16_t>(*p++) << 8;
@@ -27,17 +30,21 @@ void put16(uint8_t* p, uint16_t v) { p[0]=v&0xFF; p[1]=v>>8; }
 void put32(uint8_t* p, uint32_t v) {
   p[0]=v&0xFF; p[1]=(v>>8)&0xFF; p[2]=(v>>16)&0xFF; p[3]=(v>>24)&0xFF;
 }
-std::vector<uint8_t> validPackage() {
-  constexpr size_t kBlocks=20, kBlock=48, kKeep=47;
-  constexpr size_t kLogicalSize=1024, kPrefix=kBlocks*kKeep;
+size_t rawOffset(size_t logicalAt) {
+  return logicalAt<kPrefix ? (logicalAt/kKeep)*kBlock+(logicalAt%kKeep)
+                           : logicalAt-kPrefix+kBlocks*kBlock;
+}
+std::vector<uint8_t> makePackage(bool outOfBounds=false) {
   std::vector<uint8_t> logical(kLogicalSize, 0);
+  uint8_t* entry=logical.data()+0x40;
+  put16(entry, 0); // payload-bearing entry
+  put16(entry+4, crc16(logical.data()+0x100, 16));
+  put32(entry+8, outOfBounds ? 0xFFFFFFF0UL : 0x100);
+  put32(entry+12, 16);
+  crypt(entry, 0x50);
+
   uint8_t* header=logical.data();
   put16(header+8, 1);
-  uint8_t* entry=logical.data()+0x40;
-  put16(entry, 1); // metadata entry: no payload CRC field
-  put32(entry+8, 0);
-  put32(entry+12, 0);
-  crypt(entry, 0x50);
   put16(header+2, crc16(entry, 0x50));
   put16(header, crc16(header+2, 0x3E));
   crypt(header, 0x40);
@@ -52,16 +59,18 @@ std::vector<uint8_t> validPackage() {
   std::copy(logical.begin()+kPrefix, logical.end(), raw.begin()+kBlocks*kBlock);
   return raw;
 }
-void expectRejected(const std::vector<uint8_t>& bytes, const char* label) {
+bool accepted(const std::vector<uint8_t>& bytes) {
   File file(bytes);
   nexus::fm1pkg::ValidationResult result;
-  const bool accepted=nexus::fm1pkg::validate(file, result);
-  if (accepted) std::fprintf(stderr, "Unexpectedly accepted: %s\n", label);
-  assert(!accepted);
+  return nexus::fm1pkg::validate(file, result);
+}
+void expectRejected(const std::vector<uint8_t>& bytes, const char* label) {
+  if (accepted(bytes)) std::fprintf(stderr, "Unexpectedly accepted: %s\n", label);
+  assert(!accepted(bytes));
 }
 }
 int main() {
-  auto good=validPackage();
+  const auto good=makePackage();
   {
     File file(good);
     nexus::fm1pkg::ValidationResult result;
@@ -72,13 +81,27 @@ int main() {
     assert(std::string(result.product)=="FM-1");
     assert(std::string(result.reason)=="INTEGRITY VERIFIED");
   }
+
   expectRejected(std::vector<uint8_t>(good.begin(), good.begin()+959), "truncated package");
-  auto corrupt=good;
-  corrupt[0] ^= 0x01;
-  expectRejected(corrupt, "corrupted encrypted header");
+
+  auto corruptHeader=good;
+  corruptHeader[0] ^= 0x01;
+  expectRejected(corruptHeader, "corrupted encrypted header");
+
   auto badIdentity=good;
   badIdentity[47] = 0x00;
   expectRejected(badIdentity, "invalid product identity");
-  std::puts("FM1 package validator tests passed (valid, truncated, CRC-corrupt, invalid identity).");
+
+  expectRejected(makePackage(true), "out-of-bounds payload entry");
+
+  auto corruptTable=good;
+  corruptTable[rawOffset(0x40)] ^= 0x01;
+  expectRejected(corruptTable, "corrupted file-entry table CRC");
+
+  auto corruptPayload=good;
+  corruptPayload[rawOffset(0x100)] ^= 0x01;
+  expectRejected(corruptPayload, "corrupted payload CRC");
+
+  std::puts("FM1 package validator tests passed (valid, truncated, header, identity, bounds, table CRC, payload CRC).");
   return 0;
 }
