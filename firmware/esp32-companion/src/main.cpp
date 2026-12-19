@@ -495,7 +495,7 @@ void drawSD(){
 }
 void drawSwap(){
  panel(10,50,220,36);label("FM1 SWAP LIBRARY",18,61,2,ACCENT);
- String status=sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD NOT AVAILABLE";
+ String status=!sdReady?sdMessage:(sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD INDEX UNAVAILABLE");
  label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
  label("PACKAGES  "+String(sdFirmwareFiles.size()),16,114,1,MUTED,BG);
  for(uint8_t row=0;row<5;row++){
@@ -854,7 +854,7 @@ void onTap(int x,int y){
  if(page==Page::Dock && y>=276 && y<310){
   page=Page::Swap;
   hubScrollIndex=0;
-  if(!sdTried)checkSD();
+  if(!sdReady)checkSD();
   scanSdFirmwareFiles();
   drawPage();
   return;
@@ -870,14 +870,14 @@ void onTap(int x,int y){
    }
   }
   if(y>=246&&y<272){
-   if(x<120){hubScrollIndex=0;scanSdFirmwareFiles();}
+   if(x<120){hubScrollIndex=0;if(!sdReady)checkSD();scanSdFirmwareFiles();}
    else if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;
    drawPage();return;
   }
  }
 
  if(page==Page::Hub){
-  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();else if(sdReady&&wifiService.connected()&&!firmwareHub.busy()){lastHubAutoFetchAt=millis();hubAutoFetchAttempted=true;firmwareHub.refresh(true);}drawPage();return;}
+  if(y>=91&&y<120){hubShowSd=(x<120);hubScrollIndex=0;if(hubShowSd){if(!sdReady)checkSD();scanSdFirmwareFiles();}else if(sdReady&&wifiService.connected()&&!firmwareHub.busy()){lastHubAutoFetchAt=millis();hubAutoFetchAttempted=true;firmwareHub.refresh(true);}drawPage();return;}
   if(y>=158&&y<224){
    const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-158)/22);
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
@@ -901,7 +901,7 @@ void onTap(int x,int y){
   }
   if(y>=254&&y<276){
    if(x<120){if(hubShowSd)scanSdFirmwareFiles();else{lastHubAutoFetchAt=millis();hubAutoFetchAttempted=true;firmwareHub.refresh(wifiService.connected());}}
-   else{hubShowSd=!hubShowSd;hubScrollIndex=0;if(hubShowSd)scanSdFirmwareFiles();}
+   else{hubShowSd=!hubShowSd;hubScrollIndex=0;if(hubShowSd){if(!sdReady)checkSD();scanSdFirmwareFiles();}}
    drawPage();return;
   }
  }
