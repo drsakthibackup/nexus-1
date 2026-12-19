@@ -712,8 +712,8 @@ void drawWifi(){
   }
   ui.fillRoundRect(10,224,220,26,4,PANEL2);
   label("ENTER SSID MANUALLY",49,232,1,WHITE,PANEL2);
-  panel(10,254,220,20,PANEL);
-  label("Select a network to enter password",16,259,1,MUTED);
+  panel(10,254,220,20,wifiService.connected()?AMBER:PANEL);
+  label(wifiService.connected()?"FORGET SAVED WI-FI":"Select a network to connect",wifiService.connected()?61:16,259,1,wifiService.connected()?TFT_BLACK:MUTED,wifiService.connected()?AMBER:PANEL);
   return;
  }
  panel(10,83,220,25,PANEL2);
@@ -964,6 +964,13 @@ void onTap(int x,int y){
     }
    }
    if(y>=224&&y<251){wifiShowNetworks=false;wifiField=WifiField::SSID;drawPage();return;}
+   if(y>=254&&y<276&&wifiService.connected()){
+    wifiService.disconnect(true);
+    wifiSsid="";wifiPassword="";wifiShowPassword=false;
+    wifiScanCount=-1;
+    Serial.println("[NEXUS][WiFi] saved network forgotten by user");
+    drawPage();return;
+   }
    return;
   }
   if(y>=83&&y<109){wifiShowNetworks=true;drawPage();return;}
