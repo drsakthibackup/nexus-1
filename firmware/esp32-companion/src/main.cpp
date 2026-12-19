@@ -92,6 +92,7 @@ int px=120, py=185;
 bool sdReady=false, sdTried=false, touchBusSeen=false;
 uint8_t touchId=0;
 uint32_t touchReads=0;
+void drawPage();
 struct RawTouchPoint { int x=0; int y=0; };
 RawTouchPoint touchCalRaw[4];
 constexpr int TOUCH_CAL_X[4]={28,212,212,28};
@@ -99,6 +100,7 @@ constexpr int TOUCH_CAL_Y[4]={72,72,248,248};
 uint8_t touchCalStep=0;
 bool touchCalSaved=false;
 bool touchCalValid=false;
+bool touchCalForLandscape=false;
 float touchCalA=1.0f,touchCalB=0.0f,touchCalC=0.0f;
 float touchCalD=0.0f,touchCalE=1.0f,touchCalF=0.0f;
 String touchCalMessage="Tap each target carefully.";
@@ -238,9 +240,9 @@ bool touchRead(int& x,int& y){
   x=static_cast<int>(lroundf(touchCalA*rawX+touchCalB*rawY+touchCalC));
   y=static_cast<int>(lroundf(touchCalD*rawX+touchCalE*rawY+touchCalF));
  }else if(landscapeMode){
-  // FT6336 native axes are portrait-oriented: X 0..319, Y 0..239.
-  x=239-rawY;
-  y=rawX;
+  // Rotate native portrait touch coordinates into the logical landscape UI.
+  x=(319-rawY)*SW/320;
+  y=rawX*SH/240;
  }else{x=rawX;y=rawY;}
  x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
  return true;
@@ -248,6 +250,8 @@ bool touchRead(int& x,int& y){
 void loadTouchCalibration(){
  preferences.begin("nexus1",true);
  touchCalValid=preferences.getBool("touchCal",false);
+ touchCalForLandscape=preferences.getBool("tcWide",false);
+ touchCalValid=touchCalValid&&(touchCalForLandscape==landscapeMode);
  if(touchCalValid){
   touchCalA=preferences.getFloat("tcA",1);touchCalB=preferences.getFloat("tcB",0);touchCalC=preferences.getFloat("tcC",0);
   touchCalD=preferences.getFloat("tcD",0);touchCalE=preferences.getFloat("tcE",1);touchCalF=preferences.getFloat("tcF",0);
@@ -274,6 +278,8 @@ bool solveTouchCalibration(){
  if(hypotf(checkX-TOUCH_CAL_X[2],checkY-TOUCH_CAL_Y[2])>42.0f)return false;
  preferences.begin("nexus1",false);
  preferences.putBool("touchCal",true);
+ preferences.putBool("tcWide",landscapeMode);
+ touchCalForLandscape=landscapeMode;
  preferences.putFloat("tcA",touchCalA);preferences.putFloat("tcB",touchCalB);preferences.putFloat("tcC",touchCalC);
  preferences.putFloat("tcD",touchCalD);preferences.putFloat("tcE",touchCalE);preferences.putFloat("tcF",touchCalF);
  preferences.end();
