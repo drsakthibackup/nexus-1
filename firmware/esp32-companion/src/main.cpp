@@ -497,7 +497,7 @@ void drawSwap(){
  panel(10,50,220,36);label("FM1 SWAP LIBRARY",18,61,2,ACCENT);
  String status=!sdReady?sdMessage:(sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD INDEX UNAVAILABLE");
  label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
- label("PACKAGES  "+String(sdFirmwareFiles.size())+"  •  HEADER CHECK",16,114,1,MUTED,BG);
+ label("PACKAGES  "+String(sdFirmwareFiles.size())+"  •  IDENTITY CHECK",16,114,1,MUTED,BG);
  for(uint8_t row=0;row<5;row++){
   const uint16_t index=hubScrollIndex+row;const int y=132+row*22;
   panel(10,y,220,20,PANEL2);
@@ -507,7 +507,7 @@ void drawSwap(){
    label(title,16,y+6,1,WHITE,PANEL2);
    String product;uint32_t size=0;
    const bool headerOk=readSdPackageHeader(sdFirmwareFiles[index],product,size);
-   label(headerOk?"HEADER OK":"CHECK",174,y+6,1,headerOk?GREEN:AMBER,PANEL2);
+   label(headerOk?"ID ONLY":"CHECK",174,y+6,1,headerOk?GREEN:AMBER,PANEL2);
   }else label(sdFirmwareFolderFound?"No more packages":"Insert SD card",16,y+6,1,MUTED,PANEL2);
  }
  panel(10,246,105,24,PANEL2);label("RESCAN",39,253,1,ACCENT,PANEL2);
@@ -564,7 +564,8 @@ void drawHubDetail(){
   info("SOURCE","SD CARD");
   info("FILE SIZE",String(selectedSdFirmwareSize)+" bytes");
   info("DEVICE ID",selectedSdFirmwareProduct);
-  info("HEADER",selectedSdFirmwareValid?"PARSED":"NOT RECOGNISED");
+  info("IDENTITY",selectedSdFirmwareValid?"HEADER PARSED":"NOT RECOGNISED");
+  info("INTEGRITY","NOT VERIFIED");
   info("COMPATIBILITY","NOT CHECKED");
  }else{
   info("AUTHOR",selectedHubEntry.author);
@@ -580,7 +581,7 @@ void drawHubDetail(){
   label(status,16,218,1,firmwareHub.state()==nexus::hub::HubState::Failed?AMBER:MUTED,BG);
  }
  panel(10,224,220,20,PANEL);
- label(selectedSdFirmwarePath.length()?"INSTALL FROM SD: NOT READY":"FLASH FM1: NOT READY",18,230,1,AMBER,PANEL);
+ label(selectedSdFirmwarePath.length()?"INSTALL FM1  •  LOCKED":"FLASH FM1  •  LOCKED",18,230,1,AMBER,PANEL);
  panel(10,250,68,22,PANEL2);label("BACK",29,257,1,ACCENT,PANEL2);
  if(selectedSdFirmwarePath.length()){
   panel(86,250,144,22,sdDeleteArmed?AMBER:PANEL2);
