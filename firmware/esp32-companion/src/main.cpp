@@ -167,13 +167,24 @@ bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
  if(firmwareHub.state()==nexus::hub::HubState::Downloading)return false;
  File file=SD_MMC.open(path,FILE_READ);
  if(!file)return false;
- fileSize=static_cast<uint32_t>(file.size());
+ constexpr uint32_t MIN_PACKAGE_SIZE=0x30*20;
+ constexpr uint32_t MAX_PACKAGE_SIZE=16UL*1024UL*1024UL;
  constexpr size_t BLOCK=0x30, KEEP=0x2F, BASE_BLOCKS=20, MAX_BLOCKS=64;
+ const uint32_t initialSize=static_cast<uint32_t>(file.size());
+ fileSize=initialSize;
+ // Header inspection is read-only and bounded. A filename or a partial
+ // header must never be enough to classify a package as identified.
+ if(initialSize<MIN_PACKAGE_SIZE||initialSize>MAX_PACKAGE_SIZE){
+  file.close();return false;
+ }
  uint8_t head[MAX_BLOCKS*BLOCK];
- const size_t need=min(static_cast<size_t>(fileSize),sizeof(head));
+ const size_t need=BASE_BLOCKS*BLOCK;
  const size_t got=file.read(head,need);
+ const uint32_t finalSize=static_cast<uint32_t>(file.size());
  file.close();
- if(got<BASE_BLOCKS*BLOCK)return false;
+ // Require the complete identity header and a stable file length for this
+ // inspection pass. Full image integrity is validated by a later stage.
+ if(got!=need||finalSize!=initialSize)return false;
  auto marker=[&](uint32_t k)->int{return (k+1)*BLOCK<=got?head[k*BLOCK+KEEP]:-1;};
  auto idChar=[](uint8_t m,uint32_t i)->bool{uint8_t ch=static_cast<uint8_t>(m-i-1);return ch>=0x20&&ch<0x7F;};
  uint32_t ids=BASE_BLOCKS;
