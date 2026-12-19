@@ -1,6 +1,6 @@
 # FM-1 .fwsc Package Validation Specification
 
-Status: format audit completed; NEXUS implementation pending.
+Status: read-only validator implemented; synthetic CI fixtures active; genuine-device package validation pending.
 Scope: read-only validation of firmware packages in Firmware Hub and FM1 Swap.
 This document is an independent implementation specification. It is not copied source code.
 
@@ -24,7 +24,7 @@ A package must not be called installable merely because its filename ends in `.f
 3. **Logical image reconstruction**
    - Remove the marker byte from each interleaved identity block.
    - Concatenate the remaining block bytes with the un-interleaved tail.
-   - The number of identity/continuation blocks is ambiguous when a 0x7D marker occurs by chance. Validate the reconstructed image's internal structure and CRCs for the extended-block interpretation; if that fails, retry the standard 20-block interpretation. Accept only an interpretation whose full image checks pass.
+   - The number of identity/continuation blocks is ambiguous when a 0x7D marker occurs by chance. Validate the reconstructed image's internal structure and CRCs for the extended-block interpretation; if that fails, retry the standard 20-block interpretation. Accept only one unambiguous interpretation whose full image checks pass. If both reconstructions pass, reject the package as ambiguous rather than guessing.
 
 4. **Internal image integrity**
    - The logical image has a 64-byte encrypted header.
@@ -63,9 +63,9 @@ Never show `READY FOR INSTALL` while the install transport or recovery path is s
 ## Implementation and safety sequence
 
 1. Implement a read-only validator with bounded buffers and streaming file access.
-2. Add test fixtures for valid packages, truncated files, invalid markers, corrupt header/table CRCs, out-of-bounds entries, corrupt payload CRCs and ambiguous continuation markers.
-3. Validate catalogue SHA-256 separately for Hub downloads and matching local files.
-4. Add parsed device-model compatibility as a separate status.
+2. Add test fixtures for valid packages, truncated files, invalid markers, corrupt header/table CRCs, out-of-bounds entries, corrupt payload CRCs and ambiguous continuation markers. Synthetic fixtures currently cover these cases in CI; they do not replace tests against genuine FM1 `.fwsc` packages.
+3. Validate catalogue SHA-256 separately for Hub downloads and matching local files. Hub downloads currently check the catalogue size and SHA-256 before internal package validation; manually copied SD packages have no trusted external hash unless a matching catalogue record is available.
+4. Add parsed device-model compatibility as a separate status. This is not implemented yet; a parsed package product string alone does not identify the connected FM1 model.
 5. Only after backup/recovery and the generic FM-1 install transport are independently verified may the UI unlock installation.
 
 ## Reference and licensing note
