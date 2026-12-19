@@ -19,7 +19,7 @@
 
 namespace nexus::usb {
 namespace {
-constexpr uint32_t HOST_START_DELAY_MS = 0;
+constexpr uint32_t HOST_START_DELAY_MS = 1800;
 static volatile bool hostRequested = false;
 static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
@@ -111,7 +111,7 @@ void hostTask(void*) {
 } // namespace
 
 void begin() {
-  hostRequested = false;
+  hostRequested = true;
   hostStarted = false;
   setState(State::Waiting);
 }
