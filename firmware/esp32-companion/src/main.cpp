@@ -33,11 +33,19 @@
 namespace {
 constexpr uint8_t TOUCH_ADDR = 0x38;
 constexpr int SW = 240, SH = 320, HEADER_H = 42, NAV_Y = 278;
-constexpr uint16_t BG=0x0841, PANEL=0x10A2, PANEL2=0x18E3, ACCENT=0x07FF;
-constexpr uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
+uint16_t BG=0x0841, PANEL=0x10A2, PANEL2=0x18E3, ACCENT=0x07FF;
+uint16_t GREEN=0x3DCA, AMBER=0xFDC0, WHITE=0xFFFF, MUTED=0x9CF3;
 TFT_eSPI tft;
 Preferences preferences;
 bool landscapeMode=false;
+uint8_t displayBrightness=220;
+bool darkTheme=true;
+uint8_t startupPage=0;
+void applyTheme(){
+ if(darkTheme){BG=0x0841;PANEL=0x10A2;PANEL2=0x18E3;ACCENT=0x07FF;GREEN=0x3DCA;AMBER=0xFDC0;WHITE=0xFFFF;MUTED=0x9CF3;}
+ else{BG=0xFFFF;PANEL=0xEF7D;PANEL2=0xD69A;ACCENT=0x03BF;GREEN=0x2685;AMBER=0xB2A0;WHITE=0x0000;MUTED=0x4208;}
+}
+void applyBrightness(){analogWrite(TFT_BL,displayBrightness);}
 class UiDisplay {
  TFT_eSPI& d;
  bool wide=false;
@@ -68,7 +76,7 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, TouchCal, Update };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Appearance, Startup, UsbSettings, TouchCal, Update };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -182,7 +190,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -582,6 +590,38 @@ void drawDisplay(){
  label(landscapeMode?"CURRENTLY ON":"TAP TO ENABLE",24,202,1,MUTED,landscapeMode?PANEL2:PANEL);
  label("SCALED UI • TOUCH ROTATION",16,244,1,MUTED,BG);
 }
+void drawAppearance(){
+ panel(10,50,220,38);label("BRIGHTNESS & THEME",16,62,2,ACCENT);
+ panel(10,100,220,65,PANEL2);
+ label("BACKLIGHT  "+String((displayBrightness*100)/255)+"%",20,110,1,WHITE,PANEL2);
+ panel(18,132,52,25,PANEL);label("-",40,139,2,ACCENT,PANEL);
+ panel(170,132,52,25,PANEL);label("+",191,139,2,ACCENT,PANEL);
+ panel(10,178,220,55,PANEL2);
+ label("COLOUR THEME",20,188,1,MUTED,PANEL2);
+ label(darkTheme?"DARK  (ACTIVE)":"LIGHT  (ACTIVE)",20,207,2,ACCENT,PANEL2);
+ label("Tap to switch theme",20,244,1,MUTED,BG);
+}
+void drawStartup(){
+ panel(10,50,220,38);label("STARTUP & NAVIGATION",16,62,2,ACCENT);
+ const char* names[]={"HOME","FM1 SWAP","FIRMWARE HUB","MUSIC"};
+ for(uint8_t i=0;i<4;i++){
+  const int y=96+i*42;const bool selected=startupPage==i;
+  panel(10,y,220,35,selected?PANEL2:PANEL);
+  label(names[i],22,y+12,1,selected?ACCENT:WHITE,selected?PANEL2:PANEL);
+  if(selected)label("DEFAULT",163,y+12,1,GREEN,PANEL2);
+ }
+ label("Saved as the power-on page",18,270,1,MUTED,BG);
+}
+void drawUsbSettings(){
+ panel(10,50,220,38);label("USB & COMPUTER",18,62,2,ACCENT);
+ panel(10,100,220,65,PANEL2);
+ label("USB HOST STATUS",20,110,1,MUTED,PANEL2);
+ String status=nexus::usb::statusText();if(status.length()>29)status=status.substring(0,29);
+ label(status,20,132,1,nexus::usb::fm1Detected()?GREEN:AMBER,PANEL2);
+ panel(10,180,220,48,ACCENT);
+ label(nexus::usb::state()==nexus::usb::State::Waiting?"START USB HOST":"USB HOST ACTIVE / CHECK",24,198,1,TFT_BLACK,ACCENT);
+ label("CDC serial remains available in device mode",14,246,1,MUTED,BG);
+}
 void drawTouchCal(){
  panel(10,50,220,38);label("TOUCH CALIBRATION",18,62,2,ACCENT);
  if(touchCalSaved){
@@ -668,7 +708,7 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -685,9 +725,10 @@ void onTap(int x,int y){
   if(y>=198&&y<=265){page=Page::Settings;drawPage();return;}
  }
  if(page==Page::Tests&&y>=105&&y<=225){
-  if(y<145){page=Page::Settings;drawPage();return;}
-  if(y<188){page=Page::XY;drawPage();return;}
-  page=Page::SD;if(!sdTried)checkSD();drawPage();return;
+  if(y<145){page=Page::XY;drawPage();return;}
+  if(y<188){page=Page::SD;if(!sdReady)checkSD();drawPage();return;}
+  if(y<230){page=Page::UsbSettings;drawPage();return;}
+  page=Page::Settings;drawPage();return;
  }
  if(page==Page::SD&&y>=244){checkSD();scanSdFirmwareFiles();drawPage();return;}
  if(page==Page::Dock && y>=232 && y<272){
@@ -772,6 +813,30 @@ void onTap(int x,int y){
    drawPage();return;
   }
  }
+ if(page==Page::Appearance){
+  if(y<45){page=Page::Settings;drawPage();return;}
+  if(y>=128&&y<165){
+   if(x<100)displayBrightness=displayBrightness>32?displayBrightness-32:16;
+   else if(x>145)displayBrightness=displayBrightness<223?displayBrightness+32:255;
+   preferences.begin("nexus1",false);preferences.putUChar("brightness",displayBrightness);preferences.end();
+   applyBrightness();drawPage();return;
+  }
+  if(y>=178&&y<234){darkTheme=!darkTheme;applyTheme();preferences.begin("nexus1",false);preferences.putBool("darkTheme",darkTheme);preferences.end();drawPage();return;}
+  return;
+ }
+ if(page==Page::Startup){
+  if(y<45){page=Page::Settings;drawPage();return;}
+  if(y>=96&&y<264){
+   const uint8_t selected=min<uint8_t>(3,(y-96)/42);
+   startupPage=selected;preferences.begin("nexus1",false);preferences.putUChar("startupPage",startupPage);preferences.end();drawPage();return;
+  }
+  return;
+ }
+ if(page==Page::UsbSettings){
+  if(y<45){page=Page::Settings;drawPage();return;}
+  if(y>=180&&y<230){if(nexus::usb::state()==nexus::usb::State::Waiting)nexus::usb::requestHost();drawPage();return;}
+  return;
+ }
  if(page==Page::TouchCal){
   if(touchCalSaved&&y>=220){page=Page::Settings;drawPage();return;}
   return;
@@ -788,8 +853,12 @@ void onTap(int x,int y){
    const uint8_t index=settingsScrollIndex+row;
    if(index==0){page=Page::Wifi;wifiShowNetworks=true;drawPage();return;}
    if(index==1){page=Page::Display;drawPage();return;}
+   if(index==2){page=Page::Appearance;drawPage();return;}
    if(index==3){touchCalStep=0;touchCalSaved=false;touchCalMessage="Tap each target carefully.";page=Page::TouchCal;drawPage();return;}
+   if(index==4){page=Page::Hub;hubShowSd=false;hubScrollIndex=0;if(!sdReady)checkSD();drawPage();return;}
+   if(index==5){page=Page::Startup;drawPage();return;}
    if(index==6){page=Page::Update;drawPage();return;}
+   if(index==7){page=Page::UsbSettings;drawPage();return;}
    if(index==8){page=Page::Tests;drawPage();return;}
     if(index==9){page=Page::SD;if(!sdReady)checkSD();scanSdFirmwareFiles();drawPage();return;}
    // Remaining settings will be enabled as their hardware-backed controls are implemented.
@@ -800,7 +869,15 @@ void onTap(int x,int y){
   if(y<45){page=Page::Settings;drawPage();return;}
   if(y>=190&&y<226){otaUpdater.check();drawPage();return;}
   if(y>=232&&y<268&&otaUpdater.available()){
-   otaUpdater.install([](size_t,size_t){drawPage();});
+   otaUpdater.install([](size_t done,size_t total){
+    static uint8_t lastPaint=0;
+    const uint8_t percent=total?static_cast<uint8_t>((done*100U)/total):0;
+    if(percent>=lastPaint+5||percent==100){
+     lastPaint=percent;
+     ui.fillRect(10,272,220,4,PANEL2);
+     ui.fillRect(10,272,(220*percent)/100,4,ACCENT);
+    }
+   });
    drawPage();return;
   }
   return;
@@ -898,9 +975,11 @@ void setup(){
  wifiService.begin();
  pinMode(TOUCH_RST,OUTPUT);digitalWrite(TOUCH_RST,LOW);delay(10);digitalWrite(TOUCH_RST,HIGH);
  pinMode(TOUCH_INT,INPUT);Wire.begin(TOUCH_SDA,TOUCH_SCL,400000);touchReadyAt=millis()+300;
- preferences.begin("nexus1",true);landscapeMode=preferences.getBool("landscape",false);preferences.end();
+ preferences.begin("nexus1",true);landscapeMode=preferences.getBool("landscape",false);displayBrightness=preferences.getUChar("brightness",220);darkTheme=preferences.getBool("darkTheme",true);startupPage=preferences.getUChar("startupPage",0);preferences.end();
+ applyTheme();
  loadTouchCalibration();
- tft.init();tft.setRotation(landscapeMode?1:0);ui.setLandscape(landscapeMode);ui.fillScreen(TFT_BLACK);drawPage();
+ tft.init();pinMode(TFT_BL,OUTPUT);applyBrightness();tft.setRotation(landscapeMode?1:0);ui.setLandscape(landscapeMode);ui.fillScreen(TFT_BLACK);
+ switch(startupPage){case 1:page=Page::Dock;break;case 2:page=Page::Hub;break;case 3:page=Page::Music;break;default:page=Page::Home;break;}drawPage();
  Wire.beginTransmission(TOUCH_ADDR);touchBusSeen=(Wire.endTransmission()==0);
  Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
  // Match FM1 Buddy: mount SD before the Firmware Hub job starts.
