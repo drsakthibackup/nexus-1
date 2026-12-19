@@ -464,24 +464,24 @@ void drawWifiKey(const String& key,int x,int y,int w){
 void drawSettings(){
  panel(10,50,220,38); label("SETTINGS",18,62,2,ACCENT);
  label("SWIPE TO SCROLL",142,76,1,MUTED,BG);
- const char* names[]={"Wi-Fi & Network","Display & Orientation","Brightness & Theme","Touch Calibration","Firmware Hub","Startup & Navigation","Firmware Update","USB & Computer","System Diagnostics"};
+ const char* names[]={"Wi-Fi & Network","Display & Orientation","Brightness & Theme","Touch Calibration","Firmware Hub","Startup & Navigation","Firmware Update","USB & Computer","System Diagnostics","SD Card & Storage"};
  const char* detail[]={
   wifiService.connected()?"CONNECTED":"NETWORK SETUP",
   "PORTRAIT / LANDSCAPE","DISPLAY APPEARANCE","TOUCHSCREEN SETUP",
-  "AUTO REFRESH / CACHE","DEFAULT START PAGE","CHECK / INSTALL OTA","USB DISK / SERIAL","TOUCH / SD / USB TESTS"
+  "AUTO REFRESH / CACHE","DEFAULT START PAGE","CHECK / INSTALL OTA","USB DISK / SERIAL","TOUCH / SD / USB TESTS","CARD STATUS / FILES"
  };
  for(uint8_t row=0;row<5;row++){
   const uint8_t index=settingsScrollIndex+row;
   const int y=91+row*35;
-  if(index>=9)break;
-  const bool active=(index==0||index==6||index==8);
+  if(index>=10)break;
+  const bool active=(index==0||index==6||index==8||index==9);
   panel(10,y,220,31,active?PANEL2:PANEL);
   label(names[index],17,y+5,1,active?WHITE:MUTED,active?PANEL2:PANEL);
   String sub=detail[index];if(sub.length()>25)sub=sub.substring(0,25);
   label(sub,17,y+18,1,active?(wifiService.connected()?GREEN:AMBER):MUTED,active?PANEL2:PANEL);
   if(active)label(">",214,y+11,1,ACCENT,PANEL2);
  }
- label(String(settingsScrollIndex+1)+"/5",185,270,1,MUTED,BG);
+ label(String(settingsScrollIndex+1)+"/6",185,270,1,MUTED,BG);
 }
 void drawUpdate(){
   panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("FIRMWARE UPDATE",88,62,1,ACCENT);
@@ -592,7 +592,7 @@ void onTap(int x,int y){
  if(page==Page::Home){
   if(y>=54&&y<=120){page=Page::Dock;drawPage();return;}
   if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdReady)checkSD();hubShowSd=false;hubScrollIndex=0;drawPage();return;}
-  if(y>=130&&y<=188&&x>115&&x<=230){page=Page::SD;if(!sdReady)checkSD();scanSdFirmwareFiles();drawPage();return;}
+  if(y>=130&&y<=188&&x>115&&x<=230){page=Page::Settings;settingsScrollIndex=5;drawPage();return;}
   if(y>=198&&y<=265){page=Page::Settings;drawPage();return;}
  }
  if(page==Page::Tests&&y>=105&&y<=225){
@@ -697,6 +697,7 @@ void onTap(int x,int y){
    if(index==1){page=Page::Display;drawPage();return;}
    if(index==6){page=Page::Update;drawPage();return;}
    if(index==8){page=Page::Tests;drawPage();return;}
+    if(index==9){page=Page::SD;if(!sdReady)checkSD();scanSdFirmwareFiles();drawPage();return;}
    // Remaining settings will be enabled as their hardware-backed controls are implemented.
    return;
   }
@@ -911,7 +912,7 @@ void loop(){
   if(settingsListMoved){
    const int deltaY=settingsTouchStartY-settingsTouchLastY;
    const int steps=max(1,(abs(deltaY)+34)/35);
-   const uint8_t maxOffset=4;
+   const uint8_t maxOffset=5;
    if(deltaY>0)settingsScrollIndex=min<uint8_t>(maxOffset,settingsScrollIndex+steps);
    else if(deltaY<0)settingsScrollIndex=settingsScrollIndex>steps?settingsScrollIndex-steps:0;
    drawPage();
