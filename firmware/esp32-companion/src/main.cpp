@@ -497,14 +497,17 @@ void drawSwap(){
  panel(10,50,220,36);label("FM1 SWAP LIBRARY",18,61,2,ACCENT);
  String status=!sdReady?sdMessage:(sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD INDEX UNAVAILABLE");
  label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
- label("PACKAGES  "+String(sdFirmwareFiles.size()),16,114,1,MUTED,BG);
+ label("PACKAGES  "+String(sdFirmwareFiles.size())+"  •  HEADER CHECK",16,114,1,MUTED,BG);
  for(uint8_t row=0;row<5;row++){
   const uint16_t index=hubScrollIndex+row;const int y=132+row*22;
   panel(10,y,220,20,PANEL2);
   if(index<sdFirmwareFiles.size()){
    String title=sdFirmwareFiles[index].substring(sdFirmwareFiles[index].lastIndexOf('/')+1);
-   if(title.length()>32)title=title.substring(0,32);
+   if(title.length()>23)title=title.substring(0,23);
    label(title,16,y+6,1,WHITE,PANEL2);
+   String product;uint32_t size=0;
+   const bool headerOk=readSdPackageHeader(sdFirmwareFiles[index],product,size);
+   label(headerOk?"HEADER OK":"CHECK",174,y+6,1,headerOk?GREEN:AMBER,PANEL2);
   }else label(sdFirmwareFolderFound?"No more packages":"Insert SD card",16,y+6,1,MUTED,PANEL2);
  }
  panel(10,246,105,24,PANEL2);label("RESCAN",39,253,1,ACCENT,PANEL2);
