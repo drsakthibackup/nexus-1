@@ -32,6 +32,10 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ishared/protocol shared/protocol/tests/fm1dock_sysex_test.cpp -o /tmp/nexus1-protocol-test
           /tmp/nexus1-protocol-test
+      - name: Run FM1 package validator fixture tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/tests/fakes -Ifirmware/esp32-companion/src firmware/esp32-companion/src/fm1_package_validator.cpp firmware/esp32-companion/tests/fm1_package_validator_test.cpp -o /tmp/nexus1-fm1-package-test
+          /tmp/nexus1-fm1-package-test
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
