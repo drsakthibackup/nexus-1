@@ -400,27 +400,37 @@ void drawDock(){
  const bool rom=state==nexus::usb::State::Fm1RomFound;
  const bool connected=nexus::usb::fm1Detected();
  label(rom?"ROM BOOTLOADER":connected?"FM1 DETECTED":"NOT CONNECTED",18,135,2,connected?GREEN:AMBER,PANEL2);
- panel(10,168,220,55);
+ panel(10,168,220,68);
  label("READ-ONLY LINK STATUS",18,179,1,MUTED);
  String dockStatus=nexus::dock::statusText();
  if(dockStatus.length()>30)dockStatus=dockStatus.substring(0,30);
- label(dockStatus,18,199,1,nexus::dock::helloValid()?GREEN:AMBER);
- panel(10,232,220,38,PANEL2);
+ label(dockStatus,18,194,1,nexus::dock::helloValid()?GREEN:AMBER);
+ if(nexus::dock::helloValid()){
+  String linkInfo="P"+String(nexus::dock::protocolVersion())+" ABI"+String(nexus::dock::abiVersion())+"  MOD "+String(nexus::dock::moduleCount());
+  label(linkInfo,18,208,1,WHITE);
+ }
+ if(nexus::dock::infoValid()){
+  label(String(nexus::dock::boardName())+"  FW "+String(nexus::dock::firmwareVersion()),18,221,1,GREEN);
+  String buildInfo=String("BUILD ")+nexus::dock::firmwareBuild()+"  "+nexus::dock::modelName();
+  if(buildInfo.length()>34)buildInfo=buildInfo.substring(0,34);
+  label(buildInfo,18,233,1,WHITE);
+ }else if(nexus::dock::helloValid())label("DEVICE INFO NOT SUPPORTED",18,222,1,MUTED);
+ panel(10,242,220,28,PANEL2);
  if(nexus::usb::state()==nexus::usb::State::Waiting){
-  label("USB CDC READY FOR FLASHING",18,239,1,GREEN,PANEL2);
-  label("TAP TO START FM1 USB HOST",18,254,1,ACCENT,PANEL2);
+  label("USB CDC READY FOR FLASHING",18,247,1,GREEN,PANEL2);
+  label("TAP TO START FM1 USB HOST",18,259,1,ACCENT,PANEL2);
  }else if(nexus::usb::state()==nexus::usb::State::Starting){
-  label("STARTING USB HOST...",18,239,1,AMBER,PANEL2);
-  label("USB CDC will be released",18,254,1,WHITE,PANEL2);
+  label("STARTING USB HOST...",18,247,1,AMBER,PANEL2);
+  label("USB CDC will be released",18,259,1,WHITE,PANEL2);
  }else if(rom){
-  label("ROM DETECTION ONLY",18,239,1,AMBER,PANEL2);
-  label("RAM launch is not enabled",18,254,1,WHITE,PANEL2);
+  label("ROM DETECTION ONLY",18,247,1,AMBER,PANEL2);
+  label("RAM launch is not enabled",18,259,1,WHITE,PANEL2);
  }else if(nexus::dock::helloValid()){
-  label("HELLO VERIFIED",18,238,1,GREEN,PANEL2);
-  label("Protocol "+String(nexus::dock::protocolVersion())+" ABI "+String(nexus::dock::abiVersion()),18,254,1,WHITE,PANEL2);
+  label(nexus::dock::infoValid()?"FM1 IDENTIFIED":"HELLO VERIFIED",18,247,1,GREEN,PANEL2);
+  label("READ-ONLY - NO FIRMWARE WRITES",18,259,1,WHITE,PANEL2);
  }else{
-  label("USB HOST ACTIVE",18,239,1,ACCENT,PANEL2);
-  label("No FM1 device detected yet",18,254,1,WHITE,PANEL2);
+  label("USB HOST ACTIVE",18,247,1,ACCENT,PANEL2);
+  label("No FM1 device detected yet",18,259,1,WHITE,PANEL2);
  }
  panel(10,276,220,30,ACCENT);
  label("BROWSE FIRMWARE PACKAGES",25,286,1,TFT_BLACK,ACCENT);
