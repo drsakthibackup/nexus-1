@@ -11,6 +11,8 @@ const char* deviceName();
 bool fm1Connected();
 bool fm1Detected();
 bool midiConnected();
+uint32_t midiRxEventCount();
+void midiLastMessage(char* out, uint8_t capacity);
 void onUsbDeviceMount();
 void onMidiMount(uint8_t index, uint8_t deviceAddress);
 void onMidiUnmount(uint8_t index);
