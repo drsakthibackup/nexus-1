@@ -133,6 +133,9 @@ nexus::fm1pkg::ValidationResult selectedSdValidation;
 bool sdDeleteArmed=false;
 bool sdFirmwareFolderFound=false;
 bool sdRescanPending=false;
+bool sdBatchValidationRunning=false;
+uint16_t sdBatchValidationIndex=0,sdBatchValidCount=0,sdBatchRejectedCount=0;
+uint32_t sdBatchLastStepAt=0;
 void scanSdFirmwareFolder(const String& startFolder,uint8_t startDepth){
  // Walk the SD tree iteratively. Keeping only one directory handle open avoids
  // exhausting the ESP32 VFS file-descriptor limit on deeply nested folders.
@@ -511,7 +514,8 @@ void drawSwap(){
  panel(10,50,220,36);label("FM1 SWAP LIBRARY",18,61,2,ACCENT);
  String status=!sdReady?sdMessage:(sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD INDEX UNAVAILABLE");
  label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
- label("PACKAGES  "+String(sdFirmwareFiles.size())+"  •  IDENTITY CHECK",16,114,1,MUTED,BG);
+ String batchLine=sdBatchValidationRunning?("CHECK "+String(sdBatchValidationIndex)+"/"+String(sdFirmwareFiles.size())+"  OK "+String(sdBatchValidCount)+" BAD "+String(sdBatchRejectedCount)):(sdBatchValidationIndex?("RESULT  OK "+String(sdBatchValidCount)+"  BAD "+String(sdBatchRejectedCount)):"PACKAGES  "+String(sdFirmwareFiles.size())+"  •  VALIDATE ALL");
+ label(batchLine,16,114,1,sdBatchRejectedCount?AMBER:MUTED,BG);
  for(uint8_t row=0;row<5;row++){
   const uint16_t index=hubScrollIndex+row;const int y=132+row*22;
   panel(10,y,220,20,PANEL2);
@@ -524,7 +528,7 @@ void drawSwap(){
    label(headerOk?"ID ONLY":"CHECK",174,y+6,1,headerOk?GREEN:AMBER,PANEL2);
   }else label(sdFirmwareFolderFound?"No more packages":"Insert SD card",16,y+6,1,MUTED,PANEL2);
  }
- panel(10,246,105,24,PANEL2);label("RESCAN",39,253,1,ACCENT,PANEL2);
+ panel(10,246,105,24,sdBatchValidationRunning?PANEL:PANEL2);label(sdBatchValidationRunning?"CHECKING...":"VALIDATE ALL",sdBatchValidationRunning?25:22,253,1,sdBatchValidationRunning?MUTED:ACCENT,sdBatchValidationRunning?PANEL:PANEL2);
  panel(125,246,105,24,PANEL2);label("NEXT",163,253,1,hubScrollIndex+5<sdFirmwareFiles.size()?ACCENT:MUTED,PANEL2);
 }
 void drawHub(){
@@ -930,8 +934,12 @@ void onTap(int x,int y){
    }
   }
   if(y>=246&&y<272){
-   if(x<120){hubScrollIndex=0;if(!sdReady)checkSD();scanSdFirmwareFiles();}
-   else if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;
+   if(x<120){
+    if(!sdBatchValidationRunning&&!firmwareHub.busy()&&sdFirmwareFiles.size()){
+     sdBatchValidationRunning=true;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;sdBatchLastStepAt=0;
+     Serial.printf("[NEXUS][FM1] batch validation started for %u package(s)\\n",static_cast<unsigned>(sdFirmwareFiles.size()));
+    }
+   }else if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;
    drawPage();return;
   }
  }
@@ -1257,6 +1265,29 @@ void loop(){
   if(!sdReady)checkSD();
   scanSdFirmwareFiles();
   if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap)drawPage();
+ }
+ if(sdBatchValidationRunning&&!firmwareHub.busy()&&millis()-sdBatchLastStepAt>=20){
+  sdBatchLastStepAt=millis();
+  if(sdBatchValidationIndex<sdFirmwareFiles.size()){
+   const String packagePath=sdFirmwareFiles[sdBatchValidationIndex];
+   File package=SD_MMC.open(packagePath,FILE_READ);
+   nexus::fm1pkg::ValidationResult result;
+   const bool opened=static_cast<bool>(package);
+   const bool valid=opened&&nexus::fm1pkg::validate(package,result);
+   if(package)package.close();
+   if(valid)sdBatchValidCount++;else sdBatchRejectedCount++;
+   Serial.printf("[NEXUS][FM1] batch %u/%u: %s — %s; product=%s; bytes=%lu\\n",
+    static_cast<unsigned>(sdBatchValidationIndex+1),static_cast<unsigned>(sdFirmwareFiles.size()),
+    packagePath.c_str(),opened?result.reason:"CANNOT OPEN FILE",result.product,
+    static_cast<unsigned long>(result.fileSize));
+   sdBatchValidationIndex++;
+  }
+  if(sdBatchValidationIndex>=sdFirmwareFiles.size()){
+   sdBatchValidationRunning=false;
+   Serial.printf("[NEXUS][FM1] batch validation complete: %u valid, %u rejected, %u total\\n",
+    static_cast<unsigned>(sdBatchValidCount),static_cast<unsigned>(sdBatchRejectedCount),static_cast<unsigned>(sdFirmwareFiles.size()));
+  }
+  if(page==Page::Swap)drawPage();
  }
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
  if(page==Page::Wifi && currentWifiUiState!=lastWifiUiState){
