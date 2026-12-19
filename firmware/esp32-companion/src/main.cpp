@@ -76,7 +76,7 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Appearance, Startup, UsbSettings, TouchCal, Update, Network };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Appearance, Startup, UsbSettings, TouchCal, Update, Network, TouchDiag };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -100,6 +100,8 @@ int px=120, py=185;
 bool sdReady=false, sdTried=false, touchBusSeen=false;
 uint8_t touchId=0;
 uint32_t touchReads=0;
+int lastRawTouchX=0,lastRawTouchY=0,lastMappedTouchX=0,lastMappedTouchY=0;
+bool lastTouchContact=false;
 void drawPage();
 struct RawTouchPoint { int x=0; int y=0; };
 RawTouchPoint touchCalRaw[4];
@@ -244,17 +246,31 @@ bool rawTouchRead(int& x,int& y){
  return true;
 }
 bool touchRead(int& x,int& y){
- int rawX=0,rawY=0;
- if(!rawTouchRead(rawX,rawY))return false;
+ // FT6336 can report a noisy first frame at touch-down. Take three short
+ // samples and accept the contact only when at least two agree that a finger
+ // is present; use the median coordinates to reject a single bad frame.
+ int samplesX[3],samplesY[3];uint8_t count=0;
+ for(uint8_t i=0;i<3;i++){
+  int rx=0,ry=0;
+  if(rawTouchRead(rx,ry)){samplesX[count]=rx;samplesY[count]=ry;count++;}
+  if(i<2)delay(2);
+ }
+ if(count<2){lastTouchContact=false;return false;}
+ for(uint8_t i=0;i<count;i++)for(uint8_t j=i+1;j<count;j++){
+  if(samplesX[j]<samplesX[i]){int t=samplesX[i];samplesX[i]=samplesX[j];samplesX[j]=t;}
+  if(samplesY[j]<samplesY[i]){int t=samplesY[i];samplesY[i]=samplesY[j];samplesY[j]=t;}
+ }
+ const int rawX=samplesX[count/2],rawY=samplesY[count/2];
+ lastRawTouchX=rawX;lastRawTouchY=rawY;lastTouchContact=true;
  if(touchCalValid){
   x=static_cast<int>(lroundf(touchCalA*rawX+touchCalB*rawY+touchCalC));
   y=static_cast<int>(lroundf(touchCalD*rawX+touchCalE*rawY+touchCalF));
  }else if(landscapeMode){
-  // Rotate native portrait touch coordinates into the logical landscape UI.
   x=(319-rawY)*SW/320;
   y=rawX*SH/240;
  }else{x=rawX;y=rawY;}
  x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
+ lastMappedTouchX=x;lastMappedTouchY=y;
  return true;
 }
 void loadTouchCalibration(){
@@ -411,14 +427,27 @@ void drawDock(){
 void drawTests(){
  panel(10,54,220,42);label("HARDWARE CHECKS",20,68,2,WHITE);
  rowStatus(105,"LCD / BACKLIGHT",true,"Screen is drawing this page");
- rowStatus(147,"FT6336 TOUCH",touchBusSeen,"I2C 0x38 / reads "+String(touchReads));
- rowStatus(189,"MICRO SD",sdTried&&sdReady,sdTried?sdMessage:"Tap SD page to test");
+ rowStatus(147,"FT6336 TOUCH",touchBusSeen,"TAP FOR LIVE RAW / MAPPED DATA");
+ rowStatus(189,"MICRO SD",sdTried&&sdReady,sdTried?sdMessage:"Use SD Card in Settings");
  rowStatus(231,"FM1 USB / READ-ONLY",nexus::usb::fm1Detected() || nexus::dock::helloValid(),
     nexus::usb::state()==nexus::usb::State::Fm1RomFound
       ? "FM1 ROM BOOTLOADER DETECTED"
       : nexus::dock::helloValid()
         ? "HELLO OK P"+String(nexus::dock::protocolVersion())+" ABI"+String(nexus::dock::abiVersion())+" MOD"+String(nexus::dock::moduleCount())
         : String(nexus::dock::statusText()));
+}
+void drawTouchDiagnostics(){
+ panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("LIVE TOUCH DATA",104,62,1,ACCENT);
+ panel(10,98,220,46,PANEL2);
+ label(String("MODE: ")+(landscapeMode?"LANDSCAPE":"PORTRAIT"),18,109,1,WHITE,PANEL2);
+ label(String("CALIBRATION: ")+(touchCalValid?(touchCalForLandscape?"LANDSCAPE":"PORTRAIT"):"NOT SAVED"),18,127,1,touchCalValid?GREEN:AMBER,PANEL2);
+ panel(10,154,220,48,PANEL2);
+ label("RAW FT6336 COORDINATES",18,164,1,MUTED,PANEL2);
+ label("X "+String(lastRawTouchX)+"    Y "+String(lastRawTouchY),18,183,2,WHITE,PANEL2);
+ panel(10,210,220,48,PANEL2);
+ label("MAPPED UI COORDINATES",18,220,1,MUTED,PANEL2);
+ label("X "+String(lastMappedTouchX)+"    Y "+String(lastMappedTouchY),18,239,2,ACCENT,PANEL2);
+ label(String("CONTACT: ")+(lastTouchContact?"YES":"NO")+"   READS "+String(touchReads),18,272,1,lastTouchContact?GREEN:AMBER,BG);
 }
 void drawSD(){
  panel(10,54,220,48);label("MICRO SD DIAGNOSTIC",18,69,2,WHITE);
@@ -755,7 +784,7 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;case Page::TouchDiag:drawTouchDiagnostics();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -773,10 +802,11 @@ void onTap(int x,int y){
  }
  if(page==Page::Tests&&y>=105&&y<=225){
   if(y<145){page=Page::XY;drawPage();return;}
-  if(y<188){page=Page::SD;if(!sdReady)checkSD();drawPage();return;}
+  if(y<188){page=Page::TouchDiag;drawPage();return;}
   if(y<230){page=Page::UsbSettings;drawPage();return;}
   page=Page::Settings;drawPage();return;
  }
+ if(page==Page::TouchDiag&&y<45){page=Page::Tests;drawPage();return;}
  if(page==Page::SD&&y>=244){checkSD();scanSdFirmwareFiles();drawPage();return;}
  if(page==Page::Dock && y>=232 && y<272){
   if(nexus::usb::state()==nexus::usb::State::Waiting){
@@ -1116,6 +1146,7 @@ void loop(){
  int x=0,y=0;bool down=false;
  if((int32_t)(millis()-touchReadyAt)>=0)down=touchRead(x,y);
  uint32_t now=millis();
+ if(page==Page::TouchDiag){static uint32_t lastTouchDiagPaint=0;if(now-lastTouchDiagPaint>=250){lastTouchDiagPaint=now;drawTouchDiagnostics();}}
  if(down&&!wasDown&&now-lastTap>180){
   lastTap=now;
   if(page==Page::TouchCal&&!touchCalSaved){if(y<45&&x<85){page=Page::Settings;drawPage();}else captureTouchCalibration();wasDown=down;delay(1);return;}
