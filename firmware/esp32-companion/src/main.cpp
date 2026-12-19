@@ -393,41 +393,57 @@ void drawHome(){
  label(String("Touch: ")+(touchBusSeen?"READY":"CHECK")+"   XY PAD",20,246,1,touchBusSeen?GREEN:AMBER);
 }
 void drawDock(){
+ // Take one state snapshot for the entire screen. USB callbacks run
+ // asynchronously; querying state repeatedly during drawing can mix
+ // pre- and post-enumeration values and show contradictory messages.
+ const auto state=nexus::usb::state();
+ const bool rom=state==nexus::usb::State::Fm1RomFound;
+ const bool fm1Match=state==nexus::usb::State::Fm1Found;
+ const bool hostActive=state==nexus::usb::State::HostReady ||
+                       state==nexus::usb::State::DeviceFound ||
+                       state==nexus::usb::State::MidiFound ||
+                       state==nexus::usb::State::Fm1Found ||
+                       state==nexus::usb::State::Fm1RomFound;
  panel(10,54,220,42);label("FM1 SWAP",20,68,2,ACCENT);
  panel(10,104,220,55,PANEL2);
  label("DEVICE CONNECTION",18,115,1,MUTED,PANEL2);
- const auto state=nexus::usb::state();
- const bool rom=state==nexus::usb::State::Fm1RomFound;
- const bool connected=nexus::usb::fm1Detected();
- label(rom?"ROM BOOTLOADER":connected?"FM1 USB-MIDI DETECTED":"NOT CONNECTED",18,135,2,connected?GREEN:AMBER,PANEL2);
+ const char* connection=rom?"FM1 ROM DEVICE":fm1Match?"FM1 USB-MIDI MATCH":
+   state==nexus::usb::State::MidiFound?"USB MIDI DEVICE":
+   hostActive?"NO FM1 MATCH YET":
+   state==nexus::usb::State::Starting?"STARTING USB HOST":
+   state==nexus::usb::State::Error?"USB HOST ERROR":"USB HOST WAITING";
+ label(connection,18,135,2,(rom||fm1Match)?GREEN:AMBER,PANEL2);
  panel(10,168,220,68);
- label("FM1 SWAP READINESS",18,179,1,MUTED);
+ label("READ-ONLY LINK STATUS",18,179,1,MUTED);
  if(rom){
-  label("FM1 ROM DEVICE DETECTED",18,198,1,GREEN);
-  label("RAM MENU LAUNCH NOT ENABLED",18,216,1,AMBER);
- }else if(connected){
-  label("USB-MIDI DEVICE DETECTED",18,198,1,GREEN);
-  label("RAM MENU PROTOCOL PENDING",18,216,1,AMBER);
+  label("FM1 ROM MODE DETECTED",18,198,1,GREEN);
+  label("NO FIRMWARE ACCESS ENABLED",18,216,1,AMBER);
+ }else if(fm1Match){
+  label("USB PRODUCT MATCH CONFIRMED",18,198,1,GREEN);
+  label("DOCK PROTOCOL NOT VERIFIED",18,216,1,AMBER);
+ }else if(state==nexus::usb::State::MidiFound){
+  label("USB-MIDI ENUMERATED",18,198,1,GREEN);
+  label("FM1 IDENTITY NOT CONFIRMED",18,216,1,AMBER);
  }else{
-  label("WAITING FOR FM1 USB DEVICE",18,198,1,AMBER);
-  label("NO FIRMWARE OPERATION STARTED",18,216,1,MUTED);
+  label(hostActive?"USB HOST ACTIVE":"USB HOST NOT READY",18,198,1,hostActive?GREEN:AMBER);
+  label("WAITING FOR FM1 IDENTIFICATION",18,216,1,MUTED);
  }
  panel(10,242,220,28,PANEL2);
- if(state==nexus::usb::State::Waiting){
-  label("USB CDC READY FOR FLASHING",18,247,1,GREEN,PANEL2);
-  label("TAP TO START FM1 USB HOST",18,259,1,ACCENT,PANEL2);
- }else if(state==nexus::usb::State::Starting){
+ if(state==nexus::usb::State::Starting){
   label("STARTING USB HOST...",18,247,1,AMBER,PANEL2);
-  label("USB CDC will be released",18,259,1,WHITE,PANEL2);
+  label("AUTOMATIC START ENABLED",18,259,1,WHITE,PANEL2);
  }else if(rom){
   label("READ-ONLY ROM DETECTION",18,247,1,AMBER,PANEL2);
   label("NO RAM OR FLASH WRITES",18,259,1,WHITE,PANEL2);
- }else if(connected){
-  label("FM1 USB-MIDI LINK READY",18,247,1,GREEN,PANEL2);
-  label("WAITING FOR RAM MENU",18,259,1,WHITE,PANEL2);
+ }else if(fm1Match){
+  label("USB-MIDI LINK DETECTED",18,247,1,GREEN,PANEL2);
+  label("RAM MENU NOT IMPLEMENTED",18,259,1,WHITE,PANEL2);
+ }else if(state==nexus::usb::State::Error){
+  label("USB HOST ERROR",18,247,1,AMBER,PANEL2);
+  label(nexus::usb::deviceName(),18,259,1,WHITE,PANEL2);
  }else{
-  label("USB HOST ACTIVE",18,247,1,ACCENT,PANEL2);
-  label("No FM1 device detected yet",18,259,1,WHITE,PANEL2);
+  label(hostActive?"USB HOST ACTIVE":"USB HOST WAITING",18,247,1,ACCENT,PANEL2);
+  label("WAITING FOR FM1 DEVICE",18,259,1,WHITE,PANEL2);
  }
  panel(10,276,220,30,ACCENT);
  label("BROWSE FIRMWARE PACKAGES",25,286,1,TFT_BLACK,ACCENT);
