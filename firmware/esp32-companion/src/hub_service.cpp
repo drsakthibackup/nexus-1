@@ -74,9 +74,28 @@ bool writeIndexCache(const Catalogue& catalogue) {
   return true;
 }
 
+String canonicalFm1Product(String product) {
+  product.trim();
+  if (product.length() >= 4 && product.substring(0, 4).equalsIgnoreCase("ota-"))
+    product = product.substring(4);
+  return product;
+}
+
 bool isFm1IndexProduct(const String& product) {
-  return product.startsWith("FM-1_") || product.equalsIgnoreCase("FM-1") ||
-         product.startsWith("ota-FM-1_");
+  const String canonical = canonicalFm1Product(product);
+  return canonical.equalsIgnoreCase("FM-1") ||
+         canonical.substring(0, 5).equalsIgnoreCase("FM-1_");
+}
+
+bool sameFm1ProductIdentity(const String& catalogueProduct,
+                            const String& packageProduct) {
+  const String catalogue = canonicalFm1Product(catalogueProduct);
+  const String packageId = canonicalFm1Product(packageProduct);
+  if (catalogue.equalsIgnoreCase("FM-1")) {
+    return packageId.equalsIgnoreCase("FM-1") ||
+           packageId.substring(0, 5).equalsIgnoreCase("FM-1_");
+  }
+  return catalogue.equalsIgnoreCase(packageId);
 }
 
 bool isValidIndexHash(const String& value) {
@@ -854,8 +873,8 @@ void FirmwareHubService::downloadTask() {
       isFm1IndexProduct(String(packageResult.product));
   if (packageCheck) packageCheck.close();
   const bool catalogueIdentityMatches =
-      !entry.product.startsWith("FM-1_") ||
-      String(packageResult.product).equalsIgnoreCase(entry.product);
+      packageValid && sameFm1ProductIdentity(entry.product,
+                                             String(packageResult.product));
   if (!packageValid || !catalogueIdentityMatches) {
     SD_MMC.remove(tempPath);
     const String reason = !packageOpened ? "cannot reopen downloaded package" :
