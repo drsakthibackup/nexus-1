@@ -11,10 +11,33 @@ constexpr uint32_t kBlockBytes=0x30;
 constexpr uint32_t kKeptBytes=0x2F;
 constexpr uint32_t kMaxPackageBytes=16UL*1024UL*1024UL;
 
+// A small read-through cache keeps validation from issuing thousands of
+// tiny SD seeks when CRC-checking large payloads.
+File* cacheOwner=nullptr;
+uint32_t cacheStart=0,cacheLength=0;
+uint8_t readCache[4096];
+void resetReadCache(File& f){
+ cacheOwner=&f;cacheStart=0;cacheLength=0;
+}
 bool readAt(File& f,uint32_t at,uint8_t* out,size_t n){
- if(at>static_cast<uint32_t>(f.size())||n>static_cast<uint32_t>(f.size())-at)return false;
- if(!f.seek(at))return false;
- return f.read(out,n)==n;
+ const uint32_t size=static_cast<uint32_t>(f.size());
+ if(at>size||n>size-at)return false;
+ while(n){
+  if(cacheOwner!=&f||at<cacheStart||at>=cacheStart+cacheLength){
+   cacheOwner=&f;
+   cacheStart=at&~static_cast<uint32_t>(sizeof(readCache)-1);
+   if(cacheStart>=size)return false;
+   const size_t wanted=std::min<uint32_t>(sizeof(readCache),size-cacheStart);
+   if(!f.seek(cacheStart))return false;
+   cacheLength=f.read(readCache,wanted);
+   if(!cacheLength||at>=cacheStart+cacheLength)return false;
+  }
+  const size_t offset=at-cacheStart;
+  const size_t take=std::min<size_t>(n,cacheLength-offset);
+  memcpy(out,readCache+offset,take);
+  at+=take;out+=take;n-=take;
+ }
+ return true;
 }
 int marker(const uint8_t* raw,uint32_t n,uint32_t k){
  return (k+1)*kBlockBytes<=n?raw[k*kBlockBytes+kKeptBytes]:-1;
@@ -117,9 +140,10 @@ bool validate(File& file,ValidationResult& result){
  result=ValidationResult{};
  if(!file){result.reason="CANNOT OPEN FILE";return false;}
  const uint32_t initial=static_cast<uint32_t>(file.size());
+ resetReadCache(file);
  result.fileSize=initial;
  if(initial<kBaseBlocks*kBlockBytes||initial>kMaxPackageBytes){result.reason="INVALID FILE SIZE";return false;}
- uint8_t head[kMaxBlocks*kBlockBytes];
+ uint8_t head[(kMaxBlocks+1)*kBlockBytes];
  const size_t headBytes=std::min<uint32_t>(initial,sizeof(head));
  if(!readAt(file,0,head,headBytes)){result.reason="HEADER READ FAILED";return false;}
  const uint32_t ids=idBlocks(head,headBytes);
