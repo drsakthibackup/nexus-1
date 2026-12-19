@@ -152,14 +152,25 @@ bool validate(File& file,ValidationResult& result){
  const uint32_t blocks=blockCount(head,headBytes);
  const uint32_t imageSize=initial-blocks;
  result.interleaveBlocks=blocks;result.imageSize=imageSize;
- bool ok=intact(file,initial,blocks,imageSize);
- if(!ok&&blocks!=kBaseBlocks){
-  const uint32_t fallbackSize=initial-kBaseBlocks;
-  if(intact(file,initial,kBaseBlocks,fallbackSize)){
-   result.interleaveBlocks=kBaseBlocks;result.imageSize=fallbackSize;ok=true;
-  }
- }
+ const bool extendedLayout = blocks != kBaseBlocks;
+ const bool extendedOk = intact(file,initial,blocks,imageSize);
+ const uint32_t fallbackSize = initial-kBaseBlocks;
+ const bool standardOk = extendedLayout &&
+                         intact(file,initial,kBaseBlocks,fallbackSize);
  if(static_cast<uint32_t>(file.size())!=initial){result.reason="FILE CHANGED DURING CHECK";return false;}
+
+ // A 0x7D byte can occur naturally at the first byte of the un-interleaved
+ // tail. If both reconstructions pass, the marker sequence is ambiguous;
+ // do not guess which image the user intended to install.
+ if(extendedLayout && extendedOk && standardOk){
+  result.reason="AMBIGUOUS INTERLEAVE LAYOUT";
+  return false;
+ }
+ const bool ok = extendedOk || standardOk;
+ if(standardOk){
+  result.interleaveBlocks=kBaseBlocks;
+  result.imageSize=fallbackSize;
+ }
  result.integrityValid=ok;
  result.reason=ok?"INTEGRITY VERIFIED":"IMAGE CRC / STRUCTURE FAILED";
  return ok;
