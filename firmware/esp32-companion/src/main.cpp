@@ -554,7 +554,7 @@ void drawSettings(){
   const uint8_t index=settingsScrollIndex+row;
   const int y=91+row*35;
   if(index>=10)break;
-  const bool active=(index==0||index==6||index==8||index==9);
+  const bool active=true;
   panel(10,y,220,31,active?PANEL2:PANEL);
   label(names[index],17,y+5,1,active?WHITE:MUTED,active?PANEL2:PANEL);
   String sub=detail[index];if(sub.length()>25)sub=sub.substring(0,25);
@@ -843,8 +843,8 @@ void onTap(int x,int y){
  }
  if(page==Page::Display){
   if(y<45){page=Page::Settings;drawPage();return;}
-  if(y>=104&&y<158){landscapeMode=false;preferences.begin("nexus1",false);preferences.putBool("landscape",false);preferences.end();ui.setLandscape(false);tft.setRotation(0);drawPage();return;}
-  if(y>=166&&y<220){landscapeMode=true;preferences.begin("nexus1",false);preferences.putBool("landscape",true);preferences.end();ui.setLandscape(true);tft.setRotation(1);drawPage();return;}
+  if(y>=104&&y<158){landscapeMode=false;preferences.begin("nexus1",false);preferences.putBool("landscape",false);preferences.end();ui.setLandscape(false);tft.setRotation(0);loadTouchCalibration();drawPage();return;}
+  if(y>=166&&y<220){landscapeMode=true;preferences.begin("nexus1",false);preferences.putBool("landscape",true);preferences.end();ui.setLandscape(true);tft.setRotation(1);loadTouchCalibration();drawPage();return;}
   return;
  }
  if(page==Page::Settings){
