@@ -385,7 +385,7 @@ void drawHome(){
  panel(10,54,220,66);ui.drawRoundRect(10,54,220,66,8,ACCENT);
  label("FM1 CONNECTION",20,64,1,MUTED);
  label(nexus::usb::state()==nexus::usb::State::Fm1RomFound?"ROM BOOTLOADER DETECTED":nexus::usb::fm1Detected()?"DEVICE DETECTED":"NOT CONNECTED",20,82,2,nexus::usb::fm1Detected()?GREEN:AMBER);
- label(nexus::dock::helloValid()?"DOCK LINK VERIFIED":nexus::usb::state()==nexus::usb::State::Fm1RomFound?"READ-ONLY ROM DETECTION":nexus::usb::fm1Connected()?"USB MIDI DEVICE":"CONNECT FM1 TO CONTINUE",20,105,1,WHITE);
+ label(nexus::usb::state()==nexus::usb::State::Fm1RomFound?"FM1 ROM BOOTLOADER":nexus::usb::fm1Connected()?"FM1 USB-MIDI READY":"CONNECT FM1 TO CONTINUE",20,105,1,WHITE);
  panel(10,130,105,58);ui.drawRoundRect(10,130,105,58,8,ACCENT);label("FIRMWARE HUB",18,141,1,MUTED);label("OPEN LIBRARY",18,164,1,GREEN);
  panel(125,130,105,58);ui.drawRoundRect(125,130,105,58,8,ACCENT);label("SD CARD",135,141,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"NOT CHECKED",135,164,1,sdReady?GREEN:AMBER);
  panel(10,198,220,67);ui.drawRoundRect(10,198,220,67,8,ACCENT);label("SYSTEM STATUS",20,208,1,MUTED);
@@ -399,35 +399,32 @@ void drawDock(){
  const auto state=nexus::usb::state();
  const bool rom=state==nexus::usb::State::Fm1RomFound;
  const bool connected=nexus::usb::fm1Detected();
- label(rom?"ROM BOOTLOADER":connected?"FM1 DETECTED":"NOT CONNECTED",18,135,2,connected?GREEN:AMBER,PANEL2);
+ label(rom?"ROM BOOTLOADER":connected?"FM1 USB-MIDI DETECTED":"NOT CONNECTED",18,135,2,connected?GREEN:AMBER,PANEL2);
  panel(10,168,220,68);
- label("READ-ONLY LINK STATUS",18,179,1,MUTED);
- String dockStatus=nexus::dock::statusText();
- if(dockStatus.length()>30)dockStatus=dockStatus.substring(0,30);
- label(dockStatus,18,194,1,nexus::dock::helloValid()?GREEN:AMBER);
- if(nexus::dock::helloValid()){
-  String linkInfo="P"+String(nexus::dock::protocolVersion())+" ABI"+String(nexus::dock::abiVersion())+"  MOD "+String(nexus::dock::moduleCount());
-  label(linkInfo,18,208,1,WHITE);
+ label("FM1 SWAP READINESS",18,179,1,MUTED);
+ if(rom){
+  label("FM1 ROM DEVICE DETECTED",18,198,1,GREEN);
+  label("RAM MENU LAUNCH NOT ENABLED",18,216,1,AMBER);
+ }else if(connected){
+  label("USB-MIDI DEVICE DETECTED",18,198,1,GREEN);
+  label("RAM MENU PROTOCOL PENDING",18,216,1,AMBER);
+ }else{
+  label("WAITING FOR FM1 USB DEVICE",18,198,1,AMBER);
+  label("NO FIRMWARE OPERATION STARTED",18,216,1,MUTED);
  }
- if(nexus::dock::infoValid()){
-  label(String(nexus::dock::boardName())+"  FW "+String(nexus::dock::firmwareVersion()),18,221,1,GREEN);
-  String buildInfo=String("BUILD ")+nexus::dock::firmwareBuild()+"  "+nexus::dock::modelName();
-  if(buildInfo.length()>34)buildInfo=buildInfo.substring(0,34);
-  label(buildInfo,18,233,1,WHITE);
- }else if(nexus::dock::helloValid())label("DEVICE INFO NOT SUPPORTED",18,222,1,MUTED);
  panel(10,242,220,28,PANEL2);
- if(nexus::usb::state()==nexus::usb::State::Waiting){
+ if(state==nexus::usb::State::Waiting){
   label("USB CDC READY FOR FLASHING",18,247,1,GREEN,PANEL2);
   label("TAP TO START FM1 USB HOST",18,259,1,ACCENT,PANEL2);
- }else if(nexus::usb::state()==nexus::usb::State::Starting){
+ }else if(state==nexus::usb::State::Starting){
   label("STARTING USB HOST...",18,247,1,AMBER,PANEL2);
   label("USB CDC will be released",18,259,1,WHITE,PANEL2);
  }else if(rom){
-  label("ROM DETECTION ONLY",18,247,1,AMBER,PANEL2);
-  label("RAM launch is not enabled",18,259,1,WHITE,PANEL2);
- }else if(nexus::dock::helloValid()){
-  label(nexus::dock::infoValid()?"FM1 IDENTIFIED":"HELLO VERIFIED",18,247,1,GREEN,PANEL2);
-  label("READ-ONLY - NO FIRMWARE WRITES",18,259,1,WHITE,PANEL2);
+  label("READ-ONLY ROM DETECTION",18,247,1,AMBER,PANEL2);
+  label("NO RAM OR FLASH WRITES",18,259,1,WHITE,PANEL2);
+ }else if(connected){
+  label("FM1 USB-MIDI LINK READY",18,247,1,GREEN,PANEL2);
+  label("WAITING FOR RAM MENU",18,259,1,WHITE,PANEL2);
  }else{
   label("USB HOST ACTIVE",18,247,1,ACCENT,PANEL2);
   label("No FM1 device detected yet",18,259,1,WHITE,PANEL2);
@@ -441,12 +438,7 @@ void drawTests(){
  rowStatus(105,"LCD / BACKLIGHT",true,"Screen is drawing this page");
  rowStatus(147,"FT6336 TOUCH",touchBusSeen,"TAP FOR LIVE RAW / MAPPED DATA");
  rowStatus(189,"MICRO SD",sdTried&&sdReady,sdTried?sdMessage:"Use SD Card in Settings");
- rowStatus(231,"FM1 USB / READ-ONLY",nexus::usb::fm1Detected() || nexus::dock::helloValid(),
-    nexus::usb::state()==nexus::usb::State::Fm1RomFound
-      ? "FM1 ROM BOOTLOADER DETECTED"
-      : nexus::dock::helloValid()
-        ? "HELLO OK P"+String(nexus::dock::protocolVersion())+" ABI"+String(nexus::dock::abiVersion())+" MOD"+String(nexus::dock::moduleCount())
-        : String(nexus::dock::statusText()));
+ rowStatus(231,"FM1 USB / READ-ONLY",nexus::usb::fm1Detected(),String(nexus::usb::statusText()));
 }
 void drawTouchDiagnostics(){
  panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("LIVE TOUCH DATA",104,62,1,ACCENT);
@@ -1108,7 +1100,7 @@ void loop(){
  static String lastDockUiStatus = "";
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
- const String currentDockUiStatus = String(nexus::dock::statusText()) + String(nexus::dock::helloValid() ? nexus::dock::moduleCount() : 0);
+ const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName());
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
   if(page==Page::Home || page==Page::Dock || page==Page::Tests) drawPage();
