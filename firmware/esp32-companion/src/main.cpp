@@ -266,8 +266,10 @@ bool touchRead(int& x,int& y){
   x=static_cast<int>(lroundf(touchCalA*rawX+touchCalB*rawY+touchCalC));
   y=static_cast<int>(lroundf(touchCalD*rawX+touchCalE*rawY+touchCalF));
  }else if(landscapeMode){
+  // In landscape, FT6336 raw X increases from the physical bottom edge
+  // toward the top edge. Reverse it so UI Y increases down the display.
   x=(319-rawY)*SW/320;
-  y=rawX*SH/240;
+  y=(239-rawX)*SH/240;
  }else{x=rawX;y=rawY;}
  x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
  lastMappedTouchX=x;lastMappedTouchY=y;
