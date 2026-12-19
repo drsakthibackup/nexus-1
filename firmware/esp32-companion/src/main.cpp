@@ -68,7 +68,7 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Update };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, TouchCal, Update };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -92,6 +92,16 @@ int px=120, py=185;
 bool sdReady=false, sdTried=false, touchBusSeen=false;
 uint8_t touchId=0;
 uint32_t touchReads=0;
+struct RawTouchPoint { int x=0; int y=0; };
+RawTouchPoint touchCalRaw[4];
+constexpr int TOUCH_CAL_X[4]={28,212,212,28};
+constexpr int TOUCH_CAL_Y[4]={72,72,248,248};
+uint8_t touchCalStep=0;
+bool touchCalSaved=false;
+bool touchCalValid=false;
+float touchCalA=1.0f,touchCalB=0.0f,touchCalC=0.0f;
+float touchCalD=0.0f,touchCalE=1.0f,touchCalF=0.0f;
+String touchCalMessage="Tap each target carefully.";
 String sdMessage="Not checked";
 uint64_t sdTotal=0, sdUsed=0;
 uint16_t hubScrollIndex=0;
@@ -170,7 +180,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Update:return "FIRMWARE UPDATE";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -208,21 +218,77 @@ void rowStatus(int y,const char* name,bool ok,const String& detail){
  label(ok?"OK":"CHECK",164,y+6,1,ok?GREEN:AMBER);
  label(detail,18,y+21,1,MUTED);
 }
-bool touchRead(int& x,int& y){
+bool rawTouchRead(int& x,int& y){
  uint8_t r[13];
  Wire.beginTransmission(TOUCH_ADDR);Wire.write(0x02);
  if(Wire.endTransmission(false)!=0 || Wire.requestFrom(TOUCH_ADDR,(uint8_t)13)!=13)return false;
  for(uint8_t &b:r)b=Wire.read();
- uint8_t n=r[0]&0x0F;
- if(!n)return false;
+ if(!(r[0]&0x0F))return false;
  const uint8_t*p=r+1;
  if((p[0]>>6)==1)return false;
  x=((p[0]&0x0F)<<8)|p[1];
  y=((p[2]&0x0F)<<8)|p[3];
- x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
- if(landscapeMode){const int rawX=x,rawY=y;x=constrain((319-rawY)*SW/320,0,SW-1);y=constrain(rawX*SH/240,0,SH-1);}
  touchId=p[2]>>4;touchReads++;
  return true;
+}
+bool touchRead(int& x,int& y){
+ int rawX=0,rawY=0;
+ if(!rawTouchRead(rawX,rawY))return false;
+ if(touchCalValid){
+  x=static_cast<int>(lroundf(touchCalA*rawX+touchCalB*rawY+touchCalC));
+  y=static_cast<int>(lroundf(touchCalD*rawX+touchCalE*rawY+touchCalF));
+ }else if(landscapeMode){
+  // FT6336 native axes are portrait-oriented: X 0..319, Y 0..239.
+  x=239-rawY;
+  y=rawX;
+ }else{x=rawX;y=rawY;}
+ x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
+ return true;
+}
+void loadTouchCalibration(){
+ preferences.begin("nexus1",true);
+ touchCalValid=preferences.getBool("touchCal",false);
+ if(touchCalValid){
+  touchCalA=preferences.getFloat("tcA",1);touchCalB=preferences.getFloat("tcB",0);touchCalC=preferences.getFloat("tcC",0);
+  touchCalD=preferences.getFloat("tcD",0);touchCalE=preferences.getFloat("tcE",1);touchCalF=preferences.getFloat("tcF",0);
+ }
+ preferences.end();
+}
+bool solveTouchCalibration(){
+ const float x0=touchCalRaw[0].x,y0=touchCalRaw[0].y;
+ const float x1=touchCalRaw[1].x,y1=touchCalRaw[1].y;
+ const float x3=touchCalRaw[3].x,y3=touchCalRaw[3].y;
+ const float det=(x1-x0)*(y3-y0)-(x3-x0)*(y1-y0);
+ if(fabsf(det)<100.0f)return false;
+ const float u0=TOUCH_CAL_X[0],v0=TOUCH_CAL_Y[0];
+ const float u1=TOUCH_CAL_X[1],v1=TOUCH_CAL_Y[1];
+ const float u3=TOUCH_CAL_X[3],v3=TOUCH_CAL_Y[3];
+ touchCalA=((u1-u0)*(y3-y0)-(u3-u0)*(y1-y0))/det;
+ touchCalB=((u3-u0)*(x1-x0)-(u1-u0)*(x3-x0))/det;
+ touchCalC=u0-touchCalA*x0-touchCalB*y0;
+ touchCalD=((v1-v0)*(y3-y0)-(v3-v0)*(y1-y0))/det;
+ touchCalE=((v3-v0)*(x1-x0)-(v1-v0)*(x3-x0))/det;
+ touchCalF=v0-touchCalD*x0-touchCalE*y0;
+ const float checkX=touchCalA*touchCalRaw[2].x+touchCalB*touchCalRaw[2].y+touchCalC;
+ const float checkY=touchCalD*touchCalRaw[2].x+touchCalE*touchCalRaw[2].y+touchCalF;
+ if(hypotf(checkX-TOUCH_CAL_X[2],checkY-TOUCH_CAL_Y[2])>42.0f)return false;
+ preferences.begin("nexus1",false);
+ preferences.putBool("touchCal",true);
+ preferences.putFloat("tcA",touchCalA);preferences.putFloat("tcB",touchCalB);preferences.putFloat("tcC",touchCalC);
+ preferences.putFloat("tcD",touchCalD);preferences.putFloat("tcE",touchCalE);preferences.putFloat("tcF",touchCalF);
+ preferences.end();
+ touchCalValid=true;
+ return true;
+}
+void captureTouchCalibration(){
+ if(touchCalStep>=4)return;
+ if(!rawTouchRead(touchCalRaw[touchCalStep].x,touchCalRaw[touchCalStep].y))return;
+ touchCalStep++;
+ if(touchCalStep==4){
+  if(solveTouchCalibration()){touchCalSaved=true;touchCalMessage="Calibration saved successfully.";}
+  else{touchCalStep=0;touchCalMessage="Points did not match. Try again.";}
+ }
+ drawPage();
 }
 void checkSD(){
  sdTried=true;
@@ -510,6 +576,23 @@ void drawDisplay(){
  label(landscapeMode?"CURRENTLY ON":"TAP TO ENABLE",24,202,1,MUTED,landscapeMode?PANEL2:PANEL);
  label("SCALED UI • TOUCH ROTATION",16,244,1,MUTED,BG);
 }
+void drawTouchCal(){
+ panel(10,50,220,38);label("TOUCH CALIBRATION",18,62,2,ACCENT);
+ if(touchCalSaved){
+  panel(10,104,220,80,PANEL2);
+  label("CALIBRATION SAVED",25,123,2,GREEN,PANEL2);
+  label("Touch mapping is stored.",25,151,1,WHITE,PANEL2);
+  panel(10,224,220,34,ACCENT);label("DONE - BACK TO SETTINGS",31,236,1,TFT_BLACK,ACCENT);
+  return;
+ }
+ label("Tap the target centre",48,99,1,MUTED,BG);
+ label("POINT "+String(touchCalStep+1)+" / 4",84,116,1,WHITE,BG);
+ const int x=TOUCH_CAL_X[min<uint8_t>(touchCalStep,3)];
+ const int y=TOUCH_CAL_Y[min<uint8_t>(touchCalStep,3)];
+ ui.drawCircle(x,y,13,ACCENT);ui.drawCircle(x,y,5,WHITE);
+ ui.drawFastHLine(x-19,y,39,GREEN);ui.drawFastVLine(x,y-19,39,GREEN);
+ label(touchCalMessage,16,260,1,AMBER,BG);
+}
 void drawWifi(){
  panel(10,50,220,29);
  label(wifiStateText(),16,60,1,wifiService.connected()?GREEN:AMBER);
@@ -579,7 +662,7 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Update:drawUpdate();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -683,6 +766,10 @@ void onTap(int x,int y){
    drawPage();return;
   }
  }
+ if(page==Page::TouchCal){
+  if(touchCalSaved&&y>=220){page=Page::Settings;drawPage();return;}
+  return;
+ }
  if(page==Page::Display){
   if(y<45){page=Page::Settings;drawPage();return;}
   if(y>=104&&y<158){landscapeMode=false;preferences.begin("nexus1",false);preferences.putBool("landscape",false);preferences.end();ui.setLandscape(false);tft.setRotation(0);drawPage();return;}
@@ -695,6 +782,7 @@ void onTap(int x,int y){
    const uint8_t index=settingsScrollIndex+row;
    if(index==0){page=Page::Wifi;wifiShowNetworks=true;drawPage();return;}
    if(index==1){page=Page::Display;drawPage();return;}
+   if(index==3){touchCalStep=0;touchCalSaved=false;touchCalMessage="Tap each target carefully.";page=Page::TouchCal;drawPage();return;}
    if(index==6){page=Page::Update;drawPage();return;}
    if(index==8){page=Page::Tests;drawPage();return;}
     if(index==9){page=Page::SD;if(!sdReady)checkSD();scanSdFirmwareFiles();drawPage();return;}
@@ -805,6 +893,7 @@ void setup(){
  pinMode(TOUCH_RST,OUTPUT);digitalWrite(TOUCH_RST,LOW);delay(10);digitalWrite(TOUCH_RST,HIGH);
  pinMode(TOUCH_INT,INPUT);Wire.begin(TOUCH_SDA,TOUCH_SCL,400000);touchReadyAt=millis()+300;
  preferences.begin("nexus1",true);landscapeMode=preferences.getBool("landscape",false);preferences.end();
+ loadTouchCalibration();
  tft.init();tft.setRotation(landscapeMode?1:0);ui.setLandscape(landscapeMode);ui.fillScreen(TFT_BLACK);drawPage();
  Wire.beginTransmission(TOUCH_ADDR);touchBusSeen=(Wire.endTransmission()==0);
  Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
@@ -890,6 +979,7 @@ void loop(){
  uint32_t now=millis();
  if(down&&!wasDown&&now-lastTap>180){
   lastTap=now;
+  if(page==Page::TouchCal&&!touchCalSaved){captureTouchCalibration();wasDown=down;delay(1);return;}
   // Defer Hub-list activation until finger-up so a drag never opens a row.
   hubListGesture=(page==Page::Hub && x>=10 && x<=230 && y>=158 && y<224);
   settingsListGesture=(page==Page::Settings && x>=10 && x<=230 && y>=91 && y<266);
