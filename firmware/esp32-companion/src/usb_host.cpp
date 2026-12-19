@@ -9,6 +9,7 @@
 #include <tusb.h>
 #include <ctype.h>
 #include <string.h>
+#include "fm1dock_session.h"
 
 #ifndef BOARD_TUH_RHPORT
 #define BOARD_TUH_RHPORT 0
@@ -28,6 +29,8 @@ static volatile bool fm1Present[CFG_TUH_MIDI] = {};
 static volatile bool massStoragePresent = false;
 static volatile bool fm1RomPresent = false;
 static char currentName[48] = "";
+static volatile uint32_t midiRxEvents = 0;
+static char midiLast[16] = "—";
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
 alignas(4) static uint16_t productStrings[CFG_TUH_MIDI][32] = {};
 
@@ -138,6 +141,9 @@ const char* deviceName() { return currentName; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
 bool fm1Detected() { return currentState == State::Fm1Found || currentState == State::Fm1RomFound; }
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
+uint32_t midiRxEventCount() { return midiRxEvents; }
+void midiLastMessage(char* out, uint8_t capacity) { if (!out || !capacity) return; portENTER_CRITICAL(&stateMux); strlcpy(out, midiLast, capacity); portEXIT_CRITICAL(&stateMux); }
+void recordMidiMessage(const char* value) { portENTER_CRITICAL(&stateMux); strlcpy(midiLast, value, sizeof(midiLast)); midiRxEvents++; portEXIT_CRITICAL(&stateMux); }
 
 const char* statusText() {
   switch (currentState) {
@@ -210,7 +216,15 @@ void tuh_midi_rx_cb(uint8_t index, uint32_t) {
   if (index >= CFG_TUH_MIDI) return;
   uint8_t packets[64];
   while (uint32_t n = tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
-    (void)n; // Drain USB-MIDI input until the NEXUS RAM-menu protocol is implemented.
+    nexus::dock::onMidiPackets(index, packets, n);
+    for (uint32_t i = 0; i + 3 < n; i += 4) {
+      const uint8_t cin = packets[i] & 0x0F;
+      if ((cin >= 0x08 && cin <= 0x0E) || (cin >= 0x02 && cin <= 0x07)) {
+        char message[16];
+        snprintf(message, sizeof(message), "%02X %02X %02X", packets[i+1], packets[i+2], packets[i+3]);
+        nexus::usb::recordMidiMessage(message);
+      }
+    }
   }
 }
 }
