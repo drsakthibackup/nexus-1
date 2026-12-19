@@ -268,7 +268,7 @@ bool touchRead(int& x,int& y){
  }else if(landscapeMode){
   // In landscape, FT6336 raw X increases from the physical bottom edge
   // toward the top edge. Reverse it so UI Y increases down the display.
-  x=(319-rawY)*SW/320;
+  x=rawY*SW/320;
   y=(239-rawX)*SH/240;
  }else{x=rawX;y=rawY;}
  x=constrain(x,0,SW-1);y=constrain(y,0,SH-1);
