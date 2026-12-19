@@ -61,13 +61,14 @@ public:
  void drawFastVLine(int x,int y,int h,uint32_t c){d.drawFastVLine(sx(x),sy(y),sh(h),c);}
  void fillCircle(int x,int y,int r,uint32_t c){d.fillCircle(sx(x),sy(y),max(1,(r*3+2)/4),c);}
  void drawCircle(int x,int y,int r,uint32_t c){d.drawCircle(sx(x),sy(y),max(1,(r*3+2)/4),c);}
+ void drawLine(int x1,int y1,int x2,int y2,uint32_t c){d.drawLine(sx(x1),sy(y1),sx(x2),sy(y2),c);}
  void fillScreen(uint32_t c){d.fillScreen(c);}
 };
 UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Settings, Wifi, Display, Update };
+enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, Settings, Wifi, Display, Update };
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -169,7 +170,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY TEST";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Update:return "FIRMWARE UPDATE";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "FM1 SWAP";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Update:return "FIRMWARE UPDATE";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -185,13 +186,20 @@ void header(){
 }
 void nav(){
  ui.fillRect(0,NAV_Y,SW,SH-NAV_Y,TFT_BLACK);
- const char* names[]={"HOME","FM SWAP","HUB","SET"};
- const Page pages[]={Page::Home,Page::Dock,Page::Hub,Page::Settings};
- for(int i=0;i<4;i++){
-  int x=i*60; bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::HubDetail));
-  if(a)ui.fillRoundRect(x+2,NAV_Y+4,56,34,5,PANEL2);
+ const char* names[]={"HOME","FM","HUB","MUSIC","SET"};
+ const Page pages[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings};
+ for(int i=0;i<5;i++){
+  const int x=i*48;const bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::HubDetail)) || (i==3&&page==Page::XY);
+  const uint16_t ink=a?ACCENT:MUTED;
+  if(a)ui.fillRoundRect(x+1,NAV_Y+3,46,36,5,PANEL2);
+  const int cx=x+24,cy=NAV_Y+13;
+  if(i==0){ui.drawLine(cx-8,cy,cx,cy-7,ink);ui.drawLine(cx,cy-7,cx+8,cy,ink);ui.drawRoundRect(cx-6,cy-1,12,11,1,ink);ui.fillRect(cx-1,cy+4,3,6,ink);}
+  else if(i==1){ui.drawFastVLine(cx-5,cy-7,15,ink);ui.drawFastVLine(cx+5,cy-7,15,ink);ui.drawLine(cx-9,cy-3,cx-5,cy-7,ink);ui.drawLine(cx-1,cy-3,cx-5,cy-7,ink);ui.drawLine(cx+1,cy+3,cx+5,cy+7,ink);ui.drawLine(cx+9,cy+3,cx+5,cy+7,ink);}
+  else if(i==2){ui.drawCircle(cx-5,cy,5,ink);ui.drawCircle(cx+1,cy-3,6,ink);ui.drawCircle(cx+7,cy+1,4,ink);ui.drawFastHLine(cx-9,cy+5,19,ink);}
+  else if(i==3){ui.drawFastVLine(cx+4,cy-8,16,ink);ui.drawFastHLine(cx-3,cy+7,8,ink);ui.fillCircle(cx-4,cy+7,3,ink);ui.drawLine(cx+4,cy-8,cx+9,cy-6,ink);}
+  else{ui.drawCircle(cx,cy,6,ink);ui.fillCircle(cx,cy,2,ink);ui.drawFastHLine(cx-9,cy,3,ink);ui.drawFastHLine(cx+7,cy,3,ink);ui.drawFastVLine(cx,cy-9,3,ink);ui.drawFastVLine(cx,cy+7,3,ink);}
   ui.setTextSize(1);ui.setTextColor(a?ACCENT:MUTED,a?PANEL2:TFT_BLACK);
-  ui.setCursor(x+(60-ui.textWidth(names[i]))/2,NAV_Y+17);ui.print(names[i]);
+  ui.setCursor(x+(48-ui.textWidth(names[i]))/2,NAV_Y+27);ui.print(names[i]);
  }
 }
 void rowStatus(int y,const char* name,bool ok,const String& detail){
@@ -402,6 +410,12 @@ void drawHubDetail(){
   panel(86,250,144,22,PANEL2);label("DOWNLOAD TO SD",99,257,1,WHITE,PANEL2);
  }
 }
+void drawMusic(){
+ panel(10,50,220,38);label("MUSIC CONTROL",18,62,2,ACCENT);
+ panel(10,98,220,48,PANEL2);label("XY CONTROL",20,108,2,WHITE,PANEL2);label("LIVE TOUCH / X-Y PAD",20,130,1,GREEN,PANEL2);
+ panel(10,154,220,48);label("SEQUENCER",20,164,2,MUTED);label("STEP SEQUENCER  •  COMING NEXT",20,186,1,MUTED);
+ panel(10,210,220,48);label("CHORD PLAYER",20,220,2,MUTED);label("CHORDS / PROGRESSION  •  NEXT",20,242,1,MUTED);
+}
 void drawXYGrid(){
  int x=20,y=116,w=200,h=145;
  ui.fillRoundRect(x,y,w,h,8,TFT_BLACK);
@@ -565,11 +579,16 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Update:drawUpdate();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Update:drawUpdate();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_Y){int i=x/60;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Settings};if(i>=0&&i<4){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
+ if(y>=NAV_Y){int i=x/48;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings};if(i>=0&&i<5){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
+ if(page==Page::Music){
+  if(y>=98&&y<146){page=Page::XY;drawPage();return;}
+  return;
+ }
+ if(page==Page::XY&&y<45){page=Page::Music;drawPage();return;}
  if(page==Page::Home){
   if(y>=54&&y<=120){page=Page::Dock;drawPage();return;}
   if(y>=130&&y<=188&&x>=10&&x<=115){page=Page::Hub;if(!sdReady)checkSD();hubShowSd=false;hubScrollIndex=0;drawPage();return;}
