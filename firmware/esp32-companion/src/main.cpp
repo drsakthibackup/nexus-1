@@ -888,7 +888,7 @@ void onTap(int x,int y){
    if(index==3){touchCalStep=0;touchCalSaved=false;touchCalMessage="Tap each target carefully.";page=Page::TouchCal;drawPage();return;}
    if(index==4){page=Page::Hub;hubShowSd=false;hubScrollIndex=0;if(!sdReady)checkSD();drawPage();return;}
    if(index==5){page=Page::Startup;drawPage();return;}
-   if(index==6){page=Page::Update;drawPage();return;}
+   if(index==6){page=Page::Update;drawPage();if(wifiService.connected()){otaUpdater.check();drawPage();}return;}
    if(index==7){page=Page::UsbSettings;drawPage();return;}
    if(index==8){page=Page::Tests;drawPage();return;}
     if(index==9){page=Page::SD;if(!sdReady)checkSD();scanSdFirmwareFiles();drawPage();return;}
@@ -899,7 +899,7 @@ void onTap(int x,int y){
  if(page==Page::Update){
   if(y<45){page=Page::Settings;drawPage();return;}
   if(y>=190&&y<226){otaUpdater.check();drawPage();return;}
-  if(y>=232&&y<268&&otaUpdater.available()){
+  if(y>=232&&y<268){
    otaUpdater.install([](size_t done,size_t total){
     static uint8_t lastPaint=0;
     const uint8_t percent=total?static_cast<uint8_t>((done*100U)/total):0;
