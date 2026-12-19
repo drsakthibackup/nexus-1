@@ -94,6 +94,18 @@ int main() {
 
   expectRejected(makePackage(true), "out-of-bounds payload entry");
 
+  auto ambiguousMarker=good;
+  // In the standard 20-block layout this is an ordinary tail byte. It
+  // collides with the next marker position and makes both reconstructions
+  // appear structurally plausible unless ambiguity is explicitly rejected.
+  ambiguousMarker[20 * 48 + 47] = 0x7D;
+  {
+    File file(ambiguousMarker);
+    nexus::fm1pkg::ValidationResult result;
+    assert(!nexus::fm1pkg::validate(file, result));
+    assert(std::string(result.reason)=="AMBIGUOUS INTERLEAVE LAYOUT");
+  }
+
   auto corruptTable=good;
   corruptTable[rawOffset(0x40)] ^= 0x01;
   expectRejected(corruptTable, "corrupted file-entry table CRC");
