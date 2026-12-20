@@ -448,7 +448,7 @@ void drawHome(){
  panel(10,54,220,66);ui.drawRoundRect(10,54,220,66,8,ACCENT);
  label("FM1 CONNECTION",20,64,1,MUTED);
  label(nexus::usb::state()==nexus::usb::State::Fm1RomFound?"ROM BOOTLOADER DETECTED":nexus::usb::fm1Detected()?"DEVICE DETECTED":"NOT CONNECTED",20,82,2,nexus::usb::fm1Detected()?GREEN:AMBER);
- label(nexus::usb::state()==nexus::usb::State::Fm1RomFound?"FM1 ROM BOOTLOADER":nexus::usb::fm1Connected()?"FM1 USB-MIDI READY":"CONNECT FM1 TO CONTINUE",20,105,1,WHITE);
+ label(nexus::usb::state()==nexus::usb::State::Fm1RomFound?"FM1 ROM BOOTLOADER":nexus::usb::fm1Connected()?"USB-MIDI NAME MATCH":"CONNECT FM1 TO CONTINUE",20,105,1,WHITE);
  panel(10,130,105,58);ui.drawRoundRect(10,130,105,58,8,ACCENT);label("FIRMWARE HUB",18,141,1,MUTED);label("OPEN LIBRARY",18,164,1,GREEN);
  panel(125,130,105,58);ui.drawRoundRect(125,130,105,58,8,ACCENT);label("SD CARD",135,141,1,MUTED);label(sdTried?(sdReady?"READY":"CHECK"):"NOT CHECKED",135,164,1,sdReady?GREEN:AMBER);
  panel(10,198,220,67);ui.drawRoundRect(10,198,220,67,8,ACCENT);label("SYSTEM STATUS",20,208,1,MUTED);
@@ -470,7 +470,7 @@ void drawDock(){
  panel(10,54,220,42);label("SWAP FIRMWARE",20,68,2,ACCENT);
  panel(10,104,220,55,PANEL2);
  label("DEVICE CONNECTION",18,115,1,MUTED,PANEL2);
- const char* connection=rom?"FM1 ROM DEVICE":fm1Match?"FM1 USB-MIDI MATCH":
+ const char* connection=rom?"FM1 ROM DEVICE":fm1Match?"USB-MIDI NAME MATCH":
    state==nexus::usb::State::MidiFound?"USB MIDI DEVICE":
    hostActive?"NO FM1 MATCH YET":
    state==nexus::usb::State::Starting?"STARTING USB HOST":
@@ -482,8 +482,8 @@ void drawDock(){
   label("FM1 ROM MODE DETECTED",18,198,1,GREEN);
   label("NO FIRMWARE ACCESS ENABLED",18,216,1,AMBER);
  }else if(fm1Match){
-  label("USB PRODUCT MATCH CONFIRMED",18,198,1,GREEN);
-  label("DOCK PROTOCOL NOT VERIFIED",18,216,1,AMBER);
+  label("USB PRODUCT NAME MATCH ONLY",18,198,1,GREEN);
+  label("FM1 IDENTITY NOT VERIFIED",18,216,1,AMBER);
  }else if(state==nexus::usb::State::MidiFound){
   label("USB-MIDI ENUMERATED",18,198,1,GREEN);
   label("FM1 IDENTITY NOT CONFIRMED",18,216,1,AMBER);
