@@ -29,6 +29,8 @@ static volatile bool fm1Present[CFG_TUH_MIDI] = {};
 static volatile bool massStoragePresent = false;
 static volatile bool fm1RomPresent = false;
 static char currentName[48] = "";
+static volatile uint16_t currentVid = 0;
+static volatile uint16_t currentPid = 0;
 static volatile uint32_t midiRxEvents = 0;
 static char midiLast[16] = "—";
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
@@ -138,6 +140,8 @@ void poll() {
 
 State state() { return currentState; }
 const char* deviceName() { return currentName; }
+uint16_t vendorId() { return currentVid; }
+uint16_t productId() { return currentPid; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
 bool fm1Detected() { return currentState == State::Fm1Found || currentState == State::Fm1RomFound; }
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
@@ -168,6 +172,9 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
   if (index >= CFG_TUH_MIDI) return;
   midiPresent[index] = true;
   fm1Present[index] = false;
+  currentVid = 0;
+  currentPid = 0;
+  (void)tuh_vid_pid_get(deviceAddress, (uint16_t*)&currentVid, (uint16_t*)&currentPid);
   setState(State::MidiFound, "USB MIDI");
   memset(productStrings[index], 0, sizeof(productStrings[index]));
   if (!tuh_descriptor_get_product_string(deviceAddress, 0x0409, productStrings[index],
@@ -185,7 +192,10 @@ void onMidiUnmount(uint8_t index) {
 void onMscMount(uint8_t deviceAddress) {
   uint16_t vid = 0, pid = 0;
   massStoragePresent = true;
-  fm1RomPresent = tuh_vid_pid_get(deviceAddress, &vid, &pid) &&
+  const bool idRead = tuh_vid_pid_get(deviceAddress, &vid, &pid);
+  currentVid = idRead ? vid : 0;
+  currentPid = idRead ? pid : 0;
+  fm1RomPresent = idRead &&
                   vid == 0x4C4A && pid == 0x8057;
   setState(fm1RomPresent ? State::Fm1RomFound : State::MassStorageFound,
            fm1RomPresent ? "FM1 ROM BOOTLOADER" : "USB MASS STORAGE");
