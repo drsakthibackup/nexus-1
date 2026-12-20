@@ -172,9 +172,14 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
   if (index >= CFG_TUH_MIDI) return;
   midiPresent[index] = true;
   fm1Present[index] = false;
-  currentVid = 0;
-  currentPid = 0;
-  (void)tuh_vid_pid_get(deviceAddress, (uint16_t*)&currentVid, (uint16_t*)&currentPid);
+  uint16_t vid = 0, pid = 0;
+  if (tuh_vid_pid_get(deviceAddress, &vid, &pid)) {
+    currentVid = vid;
+    currentPid = pid;
+  } else {
+    currentVid = 0;
+    currentPid = 0;
+  }
   setState(State::MidiFound, "USB MIDI");
   memset(productStrings[index], 0, sizeof(productStrings[index]));
   if (!tuh_descriptor_get_product_string(deviceAddress, 0x0409, productStrings[index],
