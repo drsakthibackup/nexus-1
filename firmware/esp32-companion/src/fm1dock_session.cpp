@@ -1,187 +1,281 @@
 #include "fm1dock_session.h"
 #include <Arduino.h>
 #include <string.h>
+#include <mutex>
 #include <tusb.h>
 #include "../../../shared/protocol/fm1dock_sysex.h"
 
 namespace nexus::dock {
 namespace {
 enum class Phase:uint8_t {
-  Idle,HelloPending,HelloWaiting,InfoPending,InfoWaiting,
-  ListPending,ListWaiting,SelectWaiting,Ready,InfoUnavailable,
-  Timeout,Rejected,Error
+  Idle,HelloPending,HelloWaiting,InfoPending,InfoWaiting,ListPending,ListWaiting,
+  SelectWaiting,MonitorWaiting,Ready,Timeout,Rejected,Error
 };
 constexpr uint8_t kMaxSynthModules=32;
+constexpr uint32_t kTimeout=1800,kMonitorPeriod=1200;
+// USB callbacks run in the host task. Only the Arduino loop mutates session
+// state or transmits; callbacks enqueue bounded USB-MIDI packets.
+std::mutex inboxLock;
+constexpr unsigned kInboxPackets=1024;
+uint8_t inbox[kInboxPackets][4]{};
+unsigned inHead=0,inCount=0;
+uint8_t inputTarget=0xFF;
+bool linkChanged=false,overflow=false;
 Phase phase=Phase::Idle;
 uint8_t targetIndex=0xFF,sequence=0,expectedReplyCommand=0,expectedSequence=0;
-uint32_t requestedAt=0;
+uint32_t requestedAt=0,lastMonitor=0,listStarted=0;
 uint8_t rx[160];size_t rxSize=0;uint8_t decoded[96];
 uint8_t proto=0,abi=0,modules=0,activeIndex=0xFF;
 char version[17]={},build[13]={},model[17]={},board[8]={};
 uint32_t flashId=0,flashFree=0,flashLargest=0;
-Module synths[kMaxSynthModules]{};uint8_t synthCount=0;
-bool listDone=false,refreshAfterSelect=false;
+Module synths[kMaxSynthModules]{};
+uint8_t synthCount=0,seenCount=0;
+bool slotSeen[256]{};
+bool listDone=false,hostBusy=false,monitoring=false;
+bool verifying=false,ackGood=false;
+uint8_t selectedIndex=0xFF,ackIndex=0xFF;
+char selectedName[24]{};
+const char* outcome="";
 void copyField(char*out,size_t cap,const uint8_t*in,size_t len){
- if(!cap)return;size_t n=0;while(n+1<cap&&n<len&&in[n]){out[n]=static_cast<char>(in[n]);++n;}out[n]=0;
+  size_t n=0;
+  while(n+1<cap&&n<len&&in[n]){out[n]=static_cast<char>(in[n]);++n;}
+  out[n]=0;
 }
 uint32_t readU32(const uint8_t*p){
  return static_cast<uint32_t>(p[0])|(static_cast<uint32_t>(p[1])<<8)|
         (static_cast<uint32_t>(p[2])<<16)|(static_cast<uint32_t>(p[3])<<24);
 }
-void clearList(){synthCount=0;listDone=false;memset(synths,0,sizeof(synths));}
+void clearList(){
+  synthCount=seenCount=0;listDone=false;
+  memset(synths,0,sizeof(synths));memset(slotSeen,0,sizeof(slotSeen));
+}
+void clearInfo(){
+  version[0]=build[0]=model[0]=board[0]=0;
+  flashId=flashFree=flashLargest=0;
+}
+bool terminal(){return phase==Phase::Timeout||phase==Phase::Rejected||phase==Phase::Error;}
+bool readyLike(){return phase==Phase::Ready||phase==Phase::MonitorWaiting;}
+void resetSession(uint8_t index){
+ targetIndex=index;phase=index==0xFF?Phase::Idle:Phase::HelloPending;
+ requestedAt=millis();expectedReplyCommand=expectedSequence=0;rxSize=0;
+ proto=abi=modules=0;activeIndex=0xFF;hostBusy=false;
+ clearInfo();clearList();verifying=ackGood=false;outcome="";
+}
+void fail(Phase p){
+ if(verifying)outcome="SWAP NOT CONFIRMED";
+ verifying=false;listDone=false;activeIndex=0xFF;phase=p;rxSize=0;
+}
 bool sendRequest(uint8_t command,const uint8_t*payload,size_t payloadSize,Phase waiting){
  sequence=static_cast<uint8_t>((sequence+1u)&0x7Fu);if(!sequence)sequence=1;
  uint8_t frame[64];
  const size_t n=nexus1::fm1dock::encode(command,sequence,payload,payloadSize,frame,sizeof(frame));
- if(!n||!tuh_midi_mounted(targetIndex)){phase=Phase::Error;return false;}
- const uint32_t queued=tuh_midi_stream_write(targetIndex,0,frame,n);tuh_midi_write_flush(targetIndex);
- if(queued!=n){phase=Phase::Error;return false;}
+ bool currentLink;
+ {std::lock_guard<std::mutex> lock(inboxLock);currentLink=!linkChanged&&inputTarget==targetIndex&&!overflow;}
+ if(!n||!currentLink||!tuh_midi_mounted(targetIndex)){fail(Phase::Error);return false;}
  expectedReplyCommand=static_cast<uint8_t>(command|0x40u);
- expectedSequence=sequence;requestedAt=millis();phase=waiting;return true;
+ expectedSequence=sequence;requestedAt=millis();phase=waiting;rxSize=0;
+ const uint32_t queued=tuh_midi_stream_write(targetIndex,0,frame,n);
+ tuh_midi_write_flush(targetIndex);
+ if(queued!=n){fail(Phase::Error);return false;}
+ return true;
 }
-void startList(){
- clearList();
- phase=Phase::ListPending;
- requestedAt=millis();
-}
-void consumeByte(uint8_t b){
- if(b==0xF0){rxSize=0;rx[rxSize++]=b;return;}
- if(!rxSize)return;
- if(rxSize<sizeof(rx))rx[rxSize++]=b;
- else{rxSize=0;phase=Phase::Rejected;return;}
- if(b!=0xF7)return;
- if(rxSize<8||rx[1]!=0x7D||rx[2]!=0x48||rx[3]!=0x42||
-    rx[4]!=expectedReplyCommand||rx[5]!=expectedSequence){rxSize=0;return;}
- nexus1::fm1dock::Message message{};
- const auto result=nexus1::fm1dock::decode(rx,rxSize,decoded,sizeof(decoded),message);
- if(result!=nexus1::fm1dock::DecodeResult::Ok){
-  phase=phase==Phase::InfoWaiting?Phase::InfoUnavailable:Phase::Rejected;
-  rxSize=0;return;
+void startList(){clearList();phase=Phase::ListPending;requestedAt=millis();}
+void refresh(){clearList();clearInfo();phase=Phase::HelloPending;requestedAt=millis();}
+bool validName(const uint8_t* p){
+ if(!p[0])return false;
+ for(unsigned i=0;i<24;i++){
+  if(!p[i])return true;
+  if(p[i]<0x20||p[i]==0x7F)return false;
  }
+ return false;
+}
+bool activeListed(uint8_t index){
+ for(uint8_t i=0;i<synthCount;i++)if(synths[i].index==index)return true;
+ return false;
+}
+bool selectedMatches(){
+ for(uint8_t i=0;i<synthCount;i++)
+  if(synths[i].index==activeIndex&&synths[i].state==0&&
+     strcmp(synths[i].name,selectedName)==0)return true;
+ return false;
+}
+void consumeFrame(){
+ if(rxSize<8||rx[1]!=0x7D||rx[2]!=0x48||rx[3]!=0x42||
+    rx[4]!=expectedReplyCommand||rx[5]!=expectedSequence)return;
+ if(!readyLike()&&terminal())return;
+ nexus1::fm1dock::Message message{};
+ if(nexus1::fm1dock::decode(rx,rxSize,decoded,sizeof(decoded),message)!=
+    nexus1::fm1dock::DecodeResult::Ok){fail(Phase::Rejected);return;}
  const uint8_t*p=message.payload;const size_t n=message.payload_size;
- if(phase==Phase::HelloWaiting&&message.command==0x01){
-  // Upstream HELLO: status, protocol, ABI, module count, current index, receive flag...
-  if(n<44||p[0]!=0)phase=Phase::Rejected;
-  else{
-   proto=p[1];abi=p[2];modules=p[3];activeIndex=p[4];
-   phase=Phase::InfoPending;requestedAt=millis();
+ if((phase==Phase::HelloWaiting||phase==Phase::MonitorWaiting)&&message.command==0x01){
+  if(n!=68||p[0]!=0||p[1]!=1||p[2]!=2||!p[3]||
+     p[3]>kMaxSynthModules||p[4]>=p[3]||p[5]>1){fail(Phase::Rejected);return;}
+  const bool wasMonitor=phase==Phase::MonitorWaiting;
+  const uint8_t previousCount=modules,previousActive=activeIndex;
+  proto=p[1];abi=p[2];modules=p[3];activeIndex=p[4];hostBusy=p[5]!=0;
+  if(wasMonitor&&listDone&&previousCount==modules&&activeListed(activeIndex)){
+    if(previousActive!=activeIndex)outcome="CHANGED ON FM1";
+    phase=Phase::Ready;lastMonitor=millis();
+  }else{
+    clearList();phase=Phase::InfoPending;requestedAt=millis();
   }
  }else if(phase==Phase::InfoWaiting&&message.command==0x03){
-  if(n<88||p[0]!=0||p[1]<1)phase=Phase::InfoUnavailable;
-  else{
-   const uint8_t id=p[2];strlcpy(board,id==0?"FM-1":id==1?"SMK-37":"OTHER",sizeof(board));
-   flashId=readU32(p+12);flashFree=readU32(p+16);flashLargest=readU32(p+20);
-   copyField(version,sizeof(version),p+44,16);copyField(build,sizeof(build),p+60,12);
-   copyField(model,sizeof(model),p+72,16);startList();
-  }
+  if(n!=96||p[0]!=0||p[1]!=1||p[2]!=0){fail(Phase::Rejected);return;}
+  strlcpy(board,"FM-1",sizeof(board));
+  flashId=readU32(p+12);flashFree=readU32(p+16);flashLargest=readU32(p+20);
+  copyField(version,sizeof(version),p+44,16);copyField(build,sizeof(build),p+60,12);
+  copyField(model,sizeof(model),p+72,16);startList();
  }else if(phase==Phase::ListWaiting&&message.command==0x02){
-  if(n<2||p[0]!=0){phase=Phase::Rejected;rxSize=0;return;}
-  if(p[1]==0xFF){listDone=true;phase=Phase::Ready;}
-  else{
-   if(n<40||synthCount>=kMaxSynthModules){phase=Phase::Rejected;rxSize=0;return;}
-   const uint8_t kind=p[3],state=p[2];
-   // Only built-in, image, deployed and boot synth modules belong in the picker.
-   if(kind<=3&&state<=6){
-    Module&m=synths[synthCount++];m.index=p[1];m.state=state;m.kind=kind;
-    m.version=readU32(p+4);m.size=readU32(p+8);
-    copyField(m.name,sizeof(m.name),p+16,24);
+  if(n<2||p[0]!=0){fail(Phase::Rejected);return;}
+  if(p[1]==0xFF){
+   if(n!=2||seenCount!=modules||!activeListed(activeIndex)){fail(Phase::Rejected);return;}
+   listDone=true;phase=Phase::Ready;lastMonitor=millis();
+   if(verifying){
+    outcome=ackGood&&ackIndex==selectedIndex&&activeIndex==selectedIndex&&selectedMatches()
+       ?"SWAP CONFIRMED":"SWAP NOT CONFIRMED";
+    verifying=false;
    }
-   requestedAt=millis(); // LIST is a stream of replies sharing one sequence.
+  }else{
+   if(n!=40||slotSeen[p[1]]){fail(Phase::Rejected);return;}
+   slotSeen[p[1]]=true;
+   const uint8_t kind=p[3],state=p[2];
+   if(kind<=3){
+    if(p[1]>=modules||state>6||!validName(p+16)){fail(Phase::Rejected);return;}
+    ++seenCount;
+    if(kind<3){
+     for(uint8_t i=0;i<synthCount;i++)if(strcmp(synths[i].name,reinterpret_cast<const char*>(p+16))==0){
+      fail(Phase::Rejected);return;
+     }
+     if(synthCount>=kMaxSynthModules){fail(Phase::Rejected);return;}
+     Module&m=synths[synthCount++];m.index=p[1];m.state=state;m.kind=kind;
+     m.version=readU32(p+4);m.size=readU32(p+8);copyField(m.name,sizeof(m.name),p+16,24);
+    }
+   }else if(kind>13||p[1]<0x80){fail(Phase::Rejected);return;}
+   requestedAt=millis();
   }
- }else if(phase==Phase::SelectWaiting&&message.command==0x22){
-  if(n<2||p[0]!=0){phase=Phase::Rejected;rxSize=0;return;}
-  activeIndex=p[1];refreshAfterSelect=true;
-  // Reconcile against the host after acknowledging SELECT; never optimistically
-  // mark the requested module active in the touchscreen UI.
-  phase=Phase::HelloPending;requestedAt=millis();
+ }else if(phase==Phase::SelectWaiting&&
+  (message.command==0x22||message.command==0x21)){
+   ackGood=n==2&&p[0]==0;ackIndex=ackGood?p[1]:0xFF;
+   // An OK reply can still report the fallback SINE. Only read-back confirms.
+   refresh();
  }
- rxSize=0;
+}
+void consumeByte(uint8_t b){
+ if(b>=0xF8)return; // MIDI real-time bytes are not SysEx payload.
+ if(b==0xF0){rxSize=0;rx[rxSize++]=b;return;}
+ if(!rxSize)return;
+ if(rxSize>=sizeof(rx)){rxSize=0;return;}
+ rx[rxSize++]=b;
+ if(b==0xF7){consumeFrame();rxSize=0;}
+}
+void consumePacket(const uint8_t* p){
+ if((p[0]>>4)!=0)return; // commands use USB cable zero
+ const uint8_t cin=p[0]&0x0F;
+ if(cin==4||cin==7){consumeByte(p[1]);consumeByte(p[2]);consumeByte(p[3]);}
+ else if(cin==5)consumeByte(p[1]);
+ else if(cin==6){consumeByte(p[1]);consumeByte(p[2]);}
 }
 }
 void begin(uint8_t midiIndex){
- targetIndex=midiIndex;phase=Phase::HelloPending;rxSize=0;
- requestedAt=millis();expectedReplyCommand=expectedSequence=0;
- proto=abi=modules=0;activeIndex=0xFF;
- version[0]=build[0]=model[0]=board[0]=0;
- flashId=flashFree=flashLargest=0;clearList();refreshAfterSelect=false;
+ std::lock_guard<std::mutex> lock(inboxLock);
+ inputTarget=midiIndex;inHead=inCount=0;linkChanged=true;overflow=false;
 }
 void end(uint8_t midiIndex){
- if(targetIndex!=midiIndex)return;
- targetIndex=0xFF;phase=Phase::Idle;rxSize=0;
- expectedReplyCommand=expectedSequence=0;clearList();
-}
-void poll(){
- if(targetIndex==0xFF||phase==Phase::Idle||phase==Phase::Ready||
-    phase==Phase::Timeout||phase==Phase::Rejected||phase==Phase::Error)return;
- if(phase==Phase::HelloPending){
-  if(millis()-requestedAt<500)return;
-  sendRequest(0x01,nullptr,0,Phase::HelloWaiting);return;
- }
- if(phase==Phase::InfoPending){
-  sendRequest(0x03,nullptr,0,Phase::InfoWaiting);return;
- }
- if(phase==Phase::ListPending){
-  sendRequest(0x02,nullptr,0,Phase::ListWaiting);return;
- }
- if((phase==Phase::HelloWaiting||phase==Phase::InfoWaiting||
-     phase==Phase::ListWaiting||phase==Phase::SelectWaiting)&&
-    millis()-requestedAt>1800){
-  if(phase==Phase::InfoWaiting) {phase=Phase::InfoUnavailable;startList();}
-  else phase=Phase::Timeout;
- }
+ std::lock_guard<std::mutex> lock(inboxLock);
+ if(inputTarget!=midiIndex)return;
+ inputTarget=0xFF;inHead=inCount=0;linkChanged=true;overflow=false;
 }
 void onMidiPackets(uint8_t midiIndex,const uint8_t*packets,uint32_t byteCount){
- if(midiIndex!=targetIndex||!packets)return;
+ if(!packets)return;
+ std::lock_guard<std::mutex> lock(inboxLock);
+ if(midiIndex!=inputTarget||overflow)return;
  for(uint32_t i=0;i+4<=byteCount;i+=4){
-  const uint8_t cin=packets[i]&0x0F;const uint8_t*p=packets+i+1;
-  if(cin==0x04){consumeByte(p[0]);consumeByte(p[1]);consumeByte(p[2]);}
-  else if(cin==0x05)consumeByte(p[0]);
-  else if(cin==0x06){consumeByte(p[0]);consumeByte(p[1]);}
-  else if(cin==0x07){consumeByte(p[0]);consumeByte(p[1]);consumeByte(p[2]);}
+  if((packets[i]>>4)!=0||(packets[i]&15)<4||(packets[i]&15)>7)continue;
+  if(inCount==kInboxPackets){overflow=true;inHead=inCount=0;return;}
+  memcpy(inbox[(inHead+inCount)%kInboxPackets],packets+i,4);++inCount;
+ }
+}
+void setMonitoring(bool enabled){monitoring=enabled;}
+void poll(){
+ for(unsigned i=0;i<kInboxPackets;i++){
+  uint8_t p[4];bool got=false;
+  {
+   std::lock_guard<std::mutex> lock(inboxLock);
+   if(linkChanged){resetSession(inputTarget);linkChanged=false;}
+   if(overflow){overflow=false;fail(Phase::Error);}
+   if(inCount){memcpy(p,inbox[inHead],4);inHead=(inHead+1)%kInboxPackets;--inCount;got=true;}
+  }
+  if(!got)break;
+  consumePacket(p);
+ }
+ if(targetIndex==0xFF||phase==Phase::Idle||terminal())return;
+ if(phase==Phase::Ready){
+  if(monitoring&&millis()-lastMonitor>=kMonitorPeriod)
+   sendRequest(0x01,nullptr,0,Phase::MonitorWaiting);
+  return;
+ }
+ if(phase==Phase::HelloPending){
+  if(millis()-requestedAt<100)return;
+  sendRequest(0x01,nullptr,0,Phase::HelloWaiting);return;
+ }
+ if(phase==Phase::InfoPending){sendRequest(0x03,nullptr,0,Phase::InfoWaiting);return;}
+ if(phase==Phase::ListPending){
+  listStarted=millis();sendRequest(0x02,nullptr,0,Phase::ListWaiting);return;
+ }
+ if(phase==Phase::ListWaiting&&millis()-listStarted>8000){fail(Phase::Timeout);return;}
+ if(millis()-requestedAt>kTimeout){
+  if(phase==Phase::SelectWaiting){ackGood=false;ackIndex=0xFF;refresh();}
+  else fail(Phase::Timeout);
  }
 }
 bool requestList(){
- if(targetIndex==0xFF||phase!=Phase::Ready)return false;
- startList();return true;
+ if(targetIndex==0xFF||(!readyLike()&&!terminal()))return false;
+ verifying=false;outcome="";refresh();return true;
 }
 bool selectModule(const char*name){
- if(!name||targetIndex==0xFF||phase!=Phase::Ready||!listDone)return false;
- size_t len=strnlen(name,24);if(!len||len>23)return false;
- bool found=false;
+ if(!name||targetIndex==0xFF||!readyLike()||!listDone||hostBusy||!infoValid())return false;
+ const size_t len=strnlen(name,24);if(!len||len>23)return false;
+ const Module*found=nullptr;
  for(uint8_t i=0;i<synthCount;i++)
-  if(synths[i].state==0&&strncmp(synths[i].name,name,24)==0){found=true;break;}
+  if(synths[i].kind<3&&synths[i].state==0&&strcmp(synths[i].name,name)==0){found=&synths[i];break;}
  if(!found)return false;
+ if(found->index==activeIndex){outcome="ALREADY ACTIVE";return true;}
+ selectedIndex=found->index;strlcpy(selectedName,name,sizeof(selectedName));
+ verifying=true;ackGood=false;ackIndex=0xFF;outcome="";
+ // The NEXUS OS host fixes SELECT for slot zero. Older compatible hosts
+ // need their documented D_SAFE command to reach the built-in SINE.
+ if(found->kind==0&&strncmp(version,"NEXUS OS ",9)!=0)
+  return sendRequest(0x21,nullptr,0,Phase::SelectWaiting);
  uint8_t payload[24]{};memcpy(payload,name,len);
- refreshAfterSelect=false;
  return sendRequest(0x22,payload,sizeof(payload),Phase::SelectWaiting);
 }
 const char*statusText(){
  switch(phase){
- case Phase::Idle:return"DOCK: WAITING";
- case Phase::HelloPending:return"DOCK: STARTING HELLO";
- case Phase::HelloWaiting:return"DOCK: HELLO SENT";
- case Phase::InfoPending:return"DOCK: READING DEVICE INFO";
- case Phase::InfoWaiting:return"DOCK: INFO REQUEST SENT";
- case Phase::ListPending:return"DOCK: REQUESTING SYNTH LIST";
- case Phase::ListWaiting:return"DOCK: RECEIVING SYNTH LIST";
- case Phase::SelectWaiting:return"DOCK: SWITCH REQUEST SENT";
- case Phase::Ready:return listDone?"DOCK: SYNTH LIST READY":"DOCK: IDENTIFIED";
- case Phase::InfoUnavailable:return"DOCK: INFO LIMITED";
- case Phase::Timeout:return"DOCK: DEVICE TIMEOUT";
- case Phase::Rejected:return"DOCK: REPLY INVALID";
- case Phase::Error:return"DOCK: MIDI SEND ERROR";
+ case Phase::Idle:return"NEXUS: WAITING";
+ case Phase::HelloPending:return"NEXUS: STARTING HELLO";
+ case Phase::HelloWaiting:return"NEXUS: HELLO SENT";
+ case Phase::InfoPending:return"NEXUS: READING DEVICE INFO";
+ case Phase::InfoWaiting:return"NEXUS: INFO REQUEST SENT";
+ case Phase::ListPending:return"NEXUS: REQUESTING SYNTHS";
+ case Phase::ListWaiting:return"NEXUS: RECEIVING SYNTHS";
+ case Phase::SelectWaiting:return"NEXUS: SWITCH REQUEST SENT";
+ case Phase::MonitorWaiting:
+ case Phase::Ready:return hostBusy?"NEXUS: DEVICE BUSY":"NEXUS: SYNTH LIST READY";
+ case Phase::Timeout:return"NEXUS: DEVICE TIMEOUT";
+ case Phase::Rejected:return"NEXUS: REPLY INVALID";
+ case Phase::Error:return"NEXUS: MIDI LINK ERROR";
  }
- return"DOCK: UNKNOWN";
+ return"NEXUS: UNKNOWN";
 }
-bool helloValid(){return proto!=0&&phase!=Phase::Idle&&phase!=Phase::Timeout&&phase!=Phase::Rejected&&phase!=Phase::Error;}
-bool infoValid(){return board[0]!=0;}
-bool listComplete(){return listDone;}
+const char*switchResult(){return outcome;}
+bool helloValid(){return proto==1&&abi==2&&phase!=Phase::Idle&&!terminal();}
+bool infoValid(){return board[0]!=0&&helloValid();}
+bool listComplete(){return listDone&&!terminal();}
 uint8_t protocolVersion(){return proto;}uint8_t abiVersion(){return abi;}
 uint8_t moduleCount(){return modules;}uint8_t activeModuleIndex(){return activeIndex;}
-uint8_t listedModuleCount(){return synthCount;}
-bool moduleAt(uint8_t position,Module&out){if(position>=synthCount)return false;out=synths[position];return true;}
+uint8_t listedModuleCount(){return listDone?synthCount:0;}
+bool moduleAt(uint8_t position,Module&out){if(!listComplete()||position>=synthCount)return false;out=synths[position];return true;}
 const char*boardName(){return board;}const char*firmwareVersion(){return version;}
 const char*firmwareBuild(){return build;}const char*modelName(){return model;}
-uint32_t flashIdValue(){return flashId;}uint32_t flashFreeBytes(){return flashFree;}
-uint32_t flashLargestFreeBlock(){return flashLargest;}
+uint32_t flashIdValue(){return flashId;}uint32_t flashFreeBytes(){return flashFree;}uint32_t flashLargestFreeBlock(){return flashLargest;}
 }

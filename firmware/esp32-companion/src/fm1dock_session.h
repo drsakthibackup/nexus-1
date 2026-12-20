@@ -12,10 +12,12 @@ struct Module {
 void begin(uint8_t midiIndex);
 void end(uint8_t midiIndex);
 void poll();
+void setMonitoring(bool enabled);
 void onMidiPackets(uint8_t midiIndex,const uint8_t*packets,uint32_t byteCount);
 bool requestList();
 bool selectModule(const char*name);
 const char*statusText();
+const char*switchResult();
 bool helloValid();
 bool infoValid();
 bool listComplete();

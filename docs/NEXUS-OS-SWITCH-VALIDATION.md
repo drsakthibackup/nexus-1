@@ -1,0 +1,9 @@
+# NEXUS OS resident switching validation
+
+The first branded preview compiled, but upstream SELECT has a slot-zero ambiguity: find_key returns zero for both the built-in SINE and an unknown name. NEXUS OS now matches the built-in displayed name explicitly, preserving the normal selection persistence path. INFO returns the version string NEXUS OS 0.1; upstream build and board fields and package product ID are retained.
+
+The companion validates the pinned protocol format 1, ABI 2, FM1 INFO format, and complete LIST (exact sizes, unique slots/names, explicit terminator, count and active slot). Boot/effects/packs are not selectable. USB host callbacks enqueue packets to a bounded queue; the Arduino loop alone performs session state changes. While the resident synth browser is visible, HELLO polling follows active synth changes made on the instrument. SELECT is only enabled after validated discovery and when the host reports it is not busy. An acknowledgement and matching HELLO/LIST read-back are required for SWAP CONFIRMED, including the actual module index and name; fallback, lost reply, or mismatches remain unconfirmed. The original upstream host may use D_SAFE (not persistent) for built-in SINE instead of SELECT.
+
+The native session fixtures cover initial discovery, exact SELECT payload, successful two-way selection, fallback, local selection detection, busy and unknown names, lost ACK, duplicate entries, missing terminator, manual refresh, and disconnect. They do not emulate actual FM1 audio hardware, USB timing, and display. No physical firmware installation or runtime testing has taken place. This branch continues to exclude deployment/full-firmware writes and does not publish its test artifacts through the standard OTA website.
+
+The existing .fwsc libraries are unchanged. Quick switch is for compatible resident modules; standalone .fwsc installation and any broader instant-swapping mechanism require separate development and validation.

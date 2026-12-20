@@ -83,6 +83,13 @@ def main():
                        'draw_text_box(0, 30, 240, &FONT_S, "NEXUS SYNTHS", RGB(60, 205, 255), 1);')
     src = replace_once(src, 'cv_begin(240, 28, i == sel ? RGB(40, 30, 60) : C_BLACK);',
                        'cv_begin(240, 28, i == sel ? RGB(23, 32, 75) : C_BLACK);')
+    # Keep the upstream ABI and hardware/package ID; distinguish our host in INFO.
+    src = replace_once(src, 'put_s((char *)b + IN_VER, APP_VER);',
+                       'put_s((char *)b + IN_VER, "NEXUS OS 0.1");')
+    # Slot zero is special: find_key returns zero both for built-in SINE and
+    # a missing name. Match its displayed name explicitly before effect lookup.
+    src = replace_once(src, 'if (cmd == D_SELECT && !k) {',
+                       'if (cmd == D_SELECT && !k && name_key(name) != name_key(mods[0].name)) {')
     src = replace_once(src, 'static void app_main(void)\n{', UI + '\nstatic void app_main(void)\n{')
     # Run only on normal boot and check the rescue key around the presentation.
     src = replace_once(src, '    safe = (fm1_in.buttons >> BTN_OCT_UP) & 1u;\n    ble_boot(safe);',

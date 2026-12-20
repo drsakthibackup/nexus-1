@@ -536,6 +536,7 @@ void drawNexusOS(){
   label("WAITING FOR LIST TERMINATOR",20,173,1,MUTED,PANEL2);
  }else{
   const uint8_t count=nexus::dock::listedModuleCount();
+  if(nexusModulePage*5u>=count)nexusModulePage=count?static_cast<uint8_t>((count-1)/5u):0;
   const uint8_t first=static_cast<uint8_t>(nexusModulePage*5u);
   for(uint8_t row=0;row<5;row++){
    const uint8_t pos=static_cast<uint8_t>(first+row);
@@ -550,7 +551,9 @@ void drawNexusOS(){
     label("--",18,135+row*22,1,MUTED,PANEL2);
    }
   }
-  label("SYNTHS "+String(count)+" / HOST "+String(nexus::dock::moduleCount()),18,245,1,MUTED);
+  const char*result=nexus::dock::switchResult();
+  if(result[0]) label(result,18,240,1,strcmp(result,"SWAP CONFIRMED")==0?GREEN:AMBER);
+  else label("SYNTHS "+String(count)+" / HOST "+String(nexus::dock::moduleCount()),18,240,1,MUTED);
  }
  panel(10,250,68,18,PANEL2);label("PREV",27,254,1,WHITE,PANEL2);
  panel(84,250,72,18,ACCENT);label("REFRESH",96,254,1,TFT_BLACK,ACCENT);
@@ -984,7 +987,7 @@ void onTap(int x,int y){
   }
   if(y>=250&&y<272){
    if(x<80){if(nexusModulePage>0)nexusModulePage--;}
-   else if(x<160){if(nexus::dock::listComplete())nexus::dock::requestList();}
+   else if(x<160){nexus::dock::requestList();}
    else if((nexusModulePage+1u)*5u<nexus::dock::listedModuleCount())nexusModulePage++;
    drawPage();return;
   }
@@ -1335,13 +1338,14 @@ void loop(){
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
  static nexus::usb::State lastUsbUiState = nexus::usb::State::Waiting;
  static String lastDockUiStatus = "";
+ nexus::dock::setMonitoring(page==Page::NexusOS);
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
  if(page==Page::MidiSettings && millis()-lastMidiUiRefresh>=250){
   lastMidiUiRefresh=millis(); const uint32_t rx=nexus::usb::midiRxEventCount();
   if(rx!=lastMidiRxShown){lastMidiRxShown=rx;drawPage();}
  }
- const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName()) + String(nexus::dock::statusText()) + String(nexus::dock::moduleCount());
+ const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName()) + String(nexus::dock::statusText()) + String(nexus::dock::moduleCount()) + "/" + String(nexus::dock::activeModuleIndex()) + "/" + String(nexus::dock::switchResult());
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
   if(page==Page::Home || page==Page::Dock || page==Page::NexusOS || page==Page::Tests) drawPage();
