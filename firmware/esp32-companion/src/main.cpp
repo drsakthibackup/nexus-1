@@ -477,15 +477,16 @@ void drawDock(){
    state==nexus::usb::State::Error?"USB HOST ERROR":"USB HOST WAITING";
  label(connection,18,135,2,(rom||fm1Match)?GREEN:AMBER,PANEL2);
  panel(10,168,220,68);
- label("READ-ONLY LINK STATUS",18,179,1,MUTED);
+ label("READ-ONLY RESIDENT HOST",18,179,1,MUTED);
  if(rom){
   label("FM1 ROM MODE DETECTED",18,198,1,GREEN);
   label("NO FIRMWARE ACCESS ENABLED",18,216,1,AMBER);
  }else if(fm1Match){
-  char usbId[32];
-  snprintf(usbId,sizeof(usbId),"USB ID: %04X:%04X",nexus::usb::vendorId(),nexus::usb::productId());
-  label("PRODUCT NAME MATCH ONLY",18,198,1,GREEN);
-  label(String(usbId)+"  IDENTITY UNVERIFIED",18,216,1,AMBER);
+  label(nexus::dock::statusText(),18,198,1,nexus::dock::helloValid()?GREEN:AMBER);
+  if(nexus::dock::helloValid())
+   label("ABI "+String(nexus::dock::abiVersion())+"  MODULES "+String(nexus::dock::moduleCount()),18,216,1,WHITE);
+  else
+   label("PRODUCT NAME MATCH ONLY",18,216,1,AMBER);
  }else if(state==nexus::usb::State::MidiFound){
   label("USB-MIDI ENUMERATED",18,198,1,GREEN);
   label("FM1 IDENTITY NOT CONFIRMED",18,216,1,AMBER);
@@ -1279,7 +1280,7 @@ void loop(){
   lastMidiUiRefresh=millis(); const uint32_t rx=nexus::usb::midiRxEventCount();
   if(rx!=lastMidiRxShown){lastMidiRxShown=rx;drawPage();}
  }
- const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName());
+ const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName()) + String(nexus::dock::statusText()) + String(nexus::dock::moduleCount());
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
   if(page==Page::Home || page==Page::Dock || page==Page::Tests) drawPage();
