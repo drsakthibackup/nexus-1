@@ -272,7 +272,7 @@ void nav(){
  const char* names[]={"HOME","SWAP","HUB","MUSIC","SET","NETWORK"};
  const Page pages[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};
  for(int i=0;i<6;i++){
-  const int x=i*40;const bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::HubDetail)) || (i==3&&page==Page::XY);
+  const int x=i*40;const bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::SwapSelect||page==Page::HubDetail)) || (i==3&&page==Page::XY);
   const uint16_t ink=a?ACCENT:MUTED;
   if(a)ui.fillRoundRect(x+1,NAV_Y+3,38,36,5,PANEL2);
   const int cx=x+20,cy=NAV_Y+13;
@@ -550,7 +550,7 @@ void drawSwap(){
  panel(10,50,220,36);label(String(swapFamilyName(swapFamily))+" SWAP LIBRARY",12,61,2,ACCENT);
  String status=!sdReady?sdMessage:(sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD INDEX UNAVAILABLE");
  label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
- String batchLine=sdBatchValidationRunning?("CHECK "+String(sdBatchValidationIndex)+"/"+String(sdFirmwareFiles.size())+"  OK "+String(sdBatchValidCount)+" BAD "+String(sdBatchRejectedCount)):(sdBatchValidationIndex?("RESULT  OK "+String(sdBatchValidCount)+"  BAD "+String(sdBatchRejectedCount)):"PACKAGES  "+String(sdFirmwareFiles.size())+"  •  VALIDATE ALL");
+ String batchLine=sdBatchValidationRunning?("CHECK "+String(sdBatchValidationIndex)+"/"+String(swapFirmwareFiles.size())+"  OK "+String(sdBatchValidCount)+" BAD "+String(sdBatchRejectedCount)):(sdBatchValidationIndex?("RESULT  OK "+String(sdBatchValidCount)+"  BAD "+String(sdBatchRejectedCount)):"PACKAGES  "+String(swapFirmwareFiles.size())+"  •  VALIDATE ALL");
  label(batchLine,16,114,1,sdBatchRejectedCount?AMBER:MUTED,BG);
  for(uint8_t row=0;row<5;row++){
   const uint16_t index=hubScrollIndex+row;const int y=132+row*22;
@@ -567,7 +567,7 @@ void drawSwap(){
   }else label(sdFirmwareFolderFound?"No more packages":"Insert SD card",16,y+6,1,MUTED,PANEL2);
  }
  panel(10,246,68,24,PANEL2);label("PREV",29,253,1,hubScrollIndex?ACCENT:MUTED,PANEL2);
- panel(82,246,68,24,PANEL2);label("NEXT",101,253,1,hubScrollIndex+5<sdFirmwareFiles.size()?ACCENT:MUTED,PANEL2);
+ panel(82,246,68,24,PANEL2);label("NEXT",101,253,1,hubScrollIndex+5<swapFirmwareFiles.size()?ACCENT:MUTED,PANEL2);
  panel(154,246,76,24,sdBatchValidationRunning?PANEL:PANEL2);label(sdBatchValidationRunning?"CHECK...":"VALIDATE",160,253,1,sdBatchValidationRunning?MUTED:ACCENT,sdBatchValidationRunning?PANEL:PANEL2);
 }
 void drawHub(){
@@ -983,7 +983,7 @@ void onTap(int x,int y){
    else if(x<154){if(hubScrollIndex+5<swapFirmwareFiles.size())hubScrollIndex+=5;}
    else if(!sdBatchValidationRunning&&!firmwareHub.busy()&&swapFirmwareFiles.size()){
     sdBatchValidationRunning=true;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;sdBatchLastStepAt=0;
-    Serial.printf("[NEXUS][FM1] batch validation started for %u package(s)\\n",static_cast<unsigned>(sdFirmwareFiles.size()));
+    Serial.printf("[NEXUS][FM1] batch validation started for %u package(s)\\n",static_cast<unsigned>(swapFirmwareFiles.size()));
    }
    drawPage();return;
   }
@@ -1293,7 +1293,7 @@ void loop(){
   hubAutoFetchAttempted=true;
   firmwareHub.refresh(true);
  }
- if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap){
+ if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap || page==Page::SwapSelect){
   static String previousHubStatus="";
   String currentHubStatus=firmwareHub.status();
   if(currentHubStatus!=previousHubStatus){
@@ -1310,7 +1310,7 @@ void loop(){
  if(sdRescanPending && !firmwareHub.busy()){
   if(!sdReady)checkSD();
   scanSdFirmwareFiles();
-  if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap)drawPage();
+  if(page==Page::Hub || page==Page::HubDetail || page==Page::Swap || page==Page::SwapSelect)drawPage();
  }
  if(sdBatchValidationRunning&&!firmwareHub.busy()&&millis()-sdBatchLastStepAt>=20){
   sdBatchLastStepAt=millis();
@@ -1328,7 +1328,7 @@ void loop(){
     static_cast<unsigned long>(result.fileSize));
    sdBatchValidationIndex++;
   }
-  if(sdBatchValidationIndex>=sdFirmwareFiles.size()){
+  if(sdBatchValidationIndex>=swapFirmwareFiles.size()){
    sdBatchValidationRunning=false;
    Serial.printf("[NEXUS][FM1] batch validation complete: %u valid, %u rejected, %u total\\n",
     static_cast<unsigned>(sdBatchValidCount),static_cast<unsigned>(sdBatchRejectedCount),static_cast<unsigned>(swapFirmwareFiles.size()));
