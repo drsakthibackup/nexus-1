@@ -1,6 +1,13 @@
 name: NEXUS OS — FM1 resident baseline
 
 on:
+  push:
+    branches:
+      - feature/nexus-os-fm1-baseline
+    paths:
+      - '.github/workflows/nexus-os-fm1-baseline.yml'
+      - 'scripts/build-nexus-os-fm1-baseline.sh'
+      - 'docs/NEXUS-OS-FM1-BASELINE.md'
   workflow_dispatch:
 
 permissions:
@@ -47,6 +54,12 @@ jobs:
 
       - name: Build pinned upstream FM1 baseline
         run: bash scripts/build-nexus-os-fm1-baseline.sh
+
+      - name: Run upstream host tests
+        working-directory: _build/fm1-dock
+        run: |
+          chmod +x tests/run_host.sh
+          tests/run_host.sh
 
       - name: Assemble source and binary bundle
         shell: bash
