@@ -946,9 +946,7 @@ void onTap(int x,int y){
    }
    drawPage();return;
   }
-   }else if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;
-   drawPage();return;
-  }
+
  }
 
  if(page==Page::Hub){
