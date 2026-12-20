@@ -1,6 +1,8 @@
 #include "fm1_package_validator.h"
 #include <algorithm>
 #include <cstring>
+#include <memory>
+#include <new>
 
 namespace nexus {
 namespace fm1pkg {
@@ -111,6 +113,7 @@ bool imageCrc(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_
   const size_t chunk=std::min<uint32_t>(n,sizeof(buf));
   if(!logicalRead(f,cache,fileSize,blocks,imageSize,at,buf,chunk))return false;
   crc=crc16(buf,chunk,crc);at+=chunk;n-=chunk;
+  yield();
  }
  result=crc;return true;
 }
@@ -140,23 +143,24 @@ bool validate(File& file,ValidationResult& result){
  result=ValidationResult{};
  if(!file){result.reason="CANNOT OPEN FILE";return false;}
  const uint32_t initial=static_cast<uint32_t>(file.size());
- ReadCache cache{};
  result.fileSize=initial;
  if(initial<kBaseBlocks*kBlockBytes||initial>kMaxPackageBytes){result.reason="INVALID FILE SIZE";return false;}
- uint8_t head[(kMaxBlocks+1)*kBlockBytes];
- const size_t headBytes=std::min<uint32_t>(initial,sizeof(head));
- if(!readAt(file,cache,0,head,headBytes)){result.reason="HEADER READ FAILED";return false;}
- const uint32_t ids=idBlocks(head,headBytes);
- if(!decodeProduct(head,ids,result.product,sizeof(result.product))){result.reason="INVALID IDENTITY";return false;}
+ // Keep large validation buffers off the ESP32 loop-task stack.
+ std::unique_ptr<ReadCache> cache(new(std::nothrow) ReadCache{});
+ std::unique_ptr<uint8_t[]> head(new(std::nothrow) uint8_t[(kMaxBlocks+1)*kBlockBytes]);
+ if(!cache||!head){result.reason="VALIDATION MEMORY UNAVAILABLE";return false;}
+ const size_t headBytes=std::min<uint32_t>(initial,(kMaxBlocks+1)*kBlockBytes);
+ if(!readAt(file,*cache,0,head.get(),headBytes)){result.reason="HEADER READ FAILED";return false;}
+ const uint32_t ids=idBlocks(head.get(),headBytes);
+ if(!decodeProduct(head.get(),ids,result.product,sizeof(result.product))){result.reason="INVALID IDENTITY";return false;}
  result.headerValid=true;
- const uint32_t blocks=blockCount(head,headBytes);
+ const uint32_t blocks=blockCount(head.get(),headBytes);
  const uint32_t imageSize=initial-blocks;
- result.interleaveBlocks=blocks;result.imageSize=imageSize;
  const bool extendedLayout = blocks != kBaseBlocks;
- const bool extendedOk = intact(file,cache,initial,blocks,imageSize);
+ const bool extendedOk = intact(file,*cache,initial,blocks,imageSize);
  const uint32_t fallbackSize = initial-kBaseBlocks;
  const bool standardOk = extendedLayout &&
-                         intact(file,cache,initial,kBaseBlocks,fallbackSize);
+                         intact(file,*cache,initial,kBaseBlocks,fallbackSize);
  if(static_cast<uint32_t>(file.size())!=initial){result.reason="FILE CHANGED DURING CHECK";return false;}
 
  // A 0x7D byte can occur naturally at the first byte of the un-interleaved
