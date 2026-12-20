@@ -482,8 +482,10 @@ void drawDock(){
   label("FM1 ROM MODE DETECTED",18,198,1,GREEN);
   label("NO FIRMWARE ACCESS ENABLED",18,216,1,AMBER);
  }else if(fm1Match){
-  label("USB PRODUCT NAME MATCH ONLY",18,198,1,GREEN);
-  label("FM1 IDENTITY NOT VERIFIED",18,216,1,AMBER);
+  char usbId[32];
+  snprintf(usbId,sizeof(usbId),"USB ID: %04X:%04X",nexus::usb::vendorId(),nexus::usb::productId());
+  label("PRODUCT NAME MATCH ONLY",18,198,1,GREEN);
+  label(String(usbId)+"  IDENTITY UNVERIFIED",18,216,1,AMBER);
  }else if(state==nexus::usb::State::MidiFound){
   label("USB-MIDI ENUMERATED",18,198,1,GREEN);
   label("FM1 IDENTITY NOT CONFIRMED",18,216,1,AMBER);
