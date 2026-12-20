@@ -93,9 +93,11 @@ Page page=Page::Home;
 bool wasDown=false;
 // Hub list touch gesture state: distinguish a tap from a vertical swipe.
 bool hubListGesture=false, hubListMoved=false;
+bool swapListGesture=false, swapListMoved=false;
 bool settingsListGesture=false, settingsListMoved=false;
 int settingsTouchStartY=0, settingsTouchLastY=0;
 int hubListTouchStartX=0, hubListTouchStartY=0, hubListTouchLastY=0;
+int swapListTouchStartX=0, swapListTouchStartY=0, swapListTouchLastY=0;
 uint32_t lastTap=0, touchReadyAt=0;
 int px=120, py=185;
 bool sdReady=false, sdTried=false, touchBusSeen=false;
@@ -529,8 +531,9 @@ void drawSwap(){
    label(headerOk?"ID ONLY":"CHECK",174,y+6,1,headerOk?GREEN:AMBER,PANEL2);
   }else label(sdFirmwareFolderFound?"No more packages":"Insert SD card",16,y+6,1,MUTED,PANEL2);
  }
- panel(10,246,105,24,sdBatchValidationRunning?PANEL:PANEL2);label(sdBatchValidationRunning?"CHECKING...":"VALIDATE ALL",sdBatchValidationRunning?25:22,253,1,sdBatchValidationRunning?MUTED:ACCENT,sdBatchValidationRunning?PANEL:PANEL2);
- panel(125,246,105,24,PANEL2);label("NEXT",163,253,1,hubScrollIndex+5<sdFirmwareFiles.size()?ACCENT:MUTED,PANEL2);
+ panel(10,246,68,24,PANEL2);label("PREV",29,253,1,hubScrollIndex?ACCENT:MUTED,PANEL2);
+ panel(82,246,68,24,PANEL2);label("NEXT",101,253,1,hubScrollIndex+5<sdFirmwareFiles.size()?ACCENT:MUTED,PANEL2);
+ panel(154,246,76,24,sdBatchValidationRunning?PANEL:PANEL2);label(sdBatchValidationRunning?"CHECK...":"VALIDATE",160,253,1,sdBatchValidationRunning?MUTED:ACCENT,sdBatchValidationRunning?PANEL:PANEL2);
 }
 void drawHub(){
  panel(10,50,220,36);label("FIRMWARE HUB",18,61,2,ACCENT);
