@@ -1315,10 +1315,13 @@ void loop(){
   if(page==Page::TouchCal&&!touchCalSaved){if(y<45&&x<85){page=Page::Settings;drawPage();}else captureTouchCalibration();wasDown=down;delay(1);return;}
   // Defer Hub-list activation until finger-up so a drag never opens a row.
   hubListGesture=(page==Page::Hub && x>=10 && x<=230 && y>=158 && y<224);
+  swapListGesture=(page==Page::Swap && x>=10 && x<=230 && y>=132 && y<242);
   settingsListGesture=(page==Page::Settings && x>=10 && x<=230 && y>=91 && y<266);
-  hubListMoved=false;settingsListMoved=false;
+  hubListMoved=false;swapListMoved=false;settingsListMoved=false;
   if(hubListGesture){
    hubListTouchStartX=x;hubListTouchStartY=y;hubListTouchLastY=y;
+  }else if(swapListGesture){
+   swapListTouchStartX=x;swapListTouchStartY=y;swapListTouchLastY=y;
   }else if(settingsListGesture){
    settingsTouchStartY=y;settingsTouchLastY=y;
   }else onTap(x,y);
@@ -1327,9 +1330,24 @@ void loop(){
   if(abs(y-hubListTouchStartY)>=8)hubListMoved=true;
   hubListTouchLastY=y;
  }
+ if(down&&swapListGesture){
+  if(abs(y-swapListTouchStartY)>=8)swapListMoved=true;
+  swapListTouchLastY=y;
+ }
  if(down&&settingsListGesture){
   if(abs(y-settingsTouchStartY)>=8)settingsListMoved=true;
   settingsTouchLastY=y;
+ }
+ if(!down&&wasDown&&swapListGesture){
+  if(swapListMoved){
+   const int deltaY=swapListTouchStartY-swapListTouchLastY;
+   const int steps=max(1,(abs(deltaY)+21)/22);
+   const uint16_t maxOffset=sdFirmwareFiles.size()>5?static_cast<uint16_t>(sdFirmwareFiles.size()-5):0;
+   if(deltaY>0)hubScrollIndex=min<uint16_t>(maxOffset,hubScrollIndex+steps);
+   else if(deltaY<0)hubScrollIndex=hubScrollIndex>steps?hubScrollIndex-steps:0;
+   drawPage();
+  }else onTap(swapListTouchStartX,swapListTouchStartY);
+  swapListGesture=false;
  }
  if(!down&&wasDown&&settingsListGesture){
   if(settingsListMoved){
