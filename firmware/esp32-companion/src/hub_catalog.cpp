@@ -33,10 +33,11 @@ String canonicalFm1Product(String product) {
   return product;
 }
 
-bool isFm1Product(const String& product) {
+bool isSupportedDeviceProduct(const String& product) {
   const String canonical = canonicalFm1Product(product);
-  return canonical.equalsIgnoreCase("FM-1") ||
-         canonical.substring(0, 5).equalsIgnoreCase("FM-1_");
+  const bool fm1 = canonical.equalsIgnoreCase("FM-1") || canonical.substring(0, 5).equalsIgnoreCase("FM-1_");
+  const bool smk37 = canonical.startsWith("SMK-37") || canonical.startsWith("MKE-P37");
+  return fm1 || smk37;
 }
 
 bool readEntry(const String& key, JsonObjectConst object, FirmwareEntry& entry) {
@@ -75,7 +76,7 @@ bool readEntry(const String& key, JsonObjectConst object, FirmwareEntry& entry) 
          entry.packageUrl.startsWith("https://") &&
          !entry.fileName.isEmpty() &&
          entry.fileName.indexOf("..") < 0 &&
-         isFm1Product(entry.product) &&
+         isSupportedDeviceProduct(entry.product) &&
          entry.size > 0 &&
          isHexSha256(entry.sha256);
 }
@@ -271,7 +272,7 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
   };
 
   // Current mutant.cloud schema: { updated, count, firmwares: [...] }.
-  // Filter to FM-1 products so other device families do not consume the index.
+  // Filter to FM-1 and SMK-37 products so other device families do not consume the index.
   JsonArrayConst current = root["firmwares"].as<JsonArrayConst>();
   if (!current.isNull()) {
     uint16_t ordinal = 0;
@@ -279,9 +280,9 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
       JsonObjectConst object = value.as<JsonObjectConst>();
       if (object.isNull()) { ++ordinal; continue; }
       const String product = object["product"] | "";
-      if (!isFm1Product(product)) { ++ordinal; continue; }
+      if (!isSupportedDeviceProduct(product)) { ++ordinal; continue; }
       if (!appendEntry(String(object["id"] | ordinal), object)) {
-        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
+        error = "device firmware catalogue exceeds the 4096-entry safety limit.";
         out.clear();
         return false;
       }
@@ -290,9 +291,9 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
   } else {
     // Backward compatibility with the earlier object-keyed catalogue format.
     JsonObjectConst stock = root["stock"].as<JsonObjectConst>();
-    if (!stock.isNull() && isFm1Product(String(stock["product"] | ""))) {
+    if (!stock.isNull() && isSupportedDeviceProduct(String(stock["product"] | ""))) {
       if (!appendEntry("stock", stock)) {
-        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
+        error = "device firmware catalogue exceeds the 4096-entry safety limit.";
         out.clear();
         return false;
       }
@@ -312,9 +313,9 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
       if (key == "updated" || key == "stock") continue;
       JsonObjectConst object = pair.value().as<JsonObjectConst>();
       if (object.isNull()) continue;
-      if (!isFm1Product(String(object["product"] | ""))) continue;
+      if (!isSupportedDeviceProduct(String(object["product"] | ""))) continue;
       if (!appendEntry(key, object)) {
-        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
+        error = "device firmware catalogue exceeds the 4096-entry safety limit.";
         out.clear();
         return false;
       }
@@ -329,7 +330,7 @@ bool parseCatalogueJson(const String& json, Catalogue& out, String& error) {
             });
 
   if (out.firmwares.empty()) {
-    error = "Catalogue parsed, but no FM-1 packages passed metadata validation.";
+    error = "Catalogue parsed, but no supported device packages passed metadata validation.";
     return false;
   }
   return true;
@@ -440,9 +441,9 @@ bool parseCatalogueFileToSink(const char* path, String& updated, uint16_t& count
         }
         JsonObjectConst object = document.as<JsonObjectConst>();
         const String product = object["product"] | "";
-        if (isFm1Product(product) &&
+        if (isSupportedDeviceProduct(product) &&
             !append(String(object["id"] | ordinal), object, false)) {
-          error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
+          error = "device firmware catalogue exceeds the 4096-entry safety limit.";
           ok = false;
           break;
         }
@@ -467,9 +468,9 @@ bool parseCatalogueFileToSink(const char* path, String& updated, uint16_t& count
         break;
       }
       JsonObjectConst object = document.as<JsonObjectConst>();
-      if (isFm1Product(String(object["product"] | "")) &&
+      if (isSupportedDeviceProduct(String(object["product"] | "")) &&
           !append("stock", object, true)) {
-        error = "FM-1 catalogue exceeds the 4096-entry safety limit.";
+        error = "device firmware catalogue exceeds the 4096-entry safety limit.";
         ok = false;
         break;
       }
@@ -502,7 +503,7 @@ bool parseCatalogueFileToSink(const char* path, String& updated, uint16_t& count
   file.close();
   if (!ok) return false;
   if (!count) {
-    error = "Catalogue parsed, but no FM-1 packages passed metadata validation.";
+    error = "Catalogue parsed, but no supported device packages passed metadata validation.";
     return false;
   }
   return true;
