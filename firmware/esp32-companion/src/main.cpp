@@ -478,8 +478,9 @@ void drawDock(){
   label(hostActive?"USB HOST ACTIVE":"USB HOST WAITING",18,247,1,ACCENT,PANEL2);
   label("WAITING FOR FM1 DEVICE",18,259,1,WHITE,PANEL2);
  }
- panel(10,276,220,30,ACCENT);
- label("BROWSE FIRMWARE PACKAGES",25,286,1,TFT_BLACK,ACCENT);
+ // Keep the browse action above the fixed bottom navigation bar.
+ panel(10,242,220,24,ACCENT);
+ label("BROWSE FIRMWARE PACKAGES",25,249,1,TFT_BLACK,ACCENT);
 }
 
 void drawTests(){
@@ -907,14 +908,14 @@ void onTap(int x,int y){
  }
  if(page==Page::TouchDiag&&y<45){page=Page::Tests;drawPage();return;}
  if(page==Page::SD&&y>=244){checkSD();scanSdFirmwareFiles();drawPage();return;}
- if(page==Page::Dock && y>=232 && y<272){
+ if(page==Page::Dock && y>=232 && y<240){
   if(nexus::usb::state()==nexus::usb::State::Waiting){
    const bool requested=nexus::usb::requestHost();
    Serial.printf("[NEXUS][USB] host activation requested: %s\\n",requested?"yes":"no");
   }
   drawPage();return;
  }
- if(page==Page::Dock && y>=276 && y<310){
+ if(page==Page::Dock && y>=242 && y<268){
   page=Page::Swap;
   hubScrollIndex=0;
   if(!sdReady)checkSD();
