@@ -77,7 +77,33 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, Swap, Tests, SD, Hub, HubDetail, XY, Music, MidiSettings, Settings, Wifi, Display, Appearance, Startup, UsbSettings, Recovery, TouchCal, Update, Network, TouchDiag };
+enum class Page:uint8_t { Home, Dock, SwapSelect, Swap, Tests, SD, Hub, HubDetail, XY, Music, MidiSettings, Settings, Wifi, Display, Appearance, Startup, UsbSettings, Recovery, TouchCal, Update, Network, TouchDiag };
+enum class SwapFamily:uint8_t { Fm1, Smk37, Other };
+SwapFamily swapFamily=SwapFamily::Fm1;
+std::vector<String> swapFm1Files,swapSmk37Files,swapOtherFiles,swapFirmwareFiles;
+const char* swapFamilyName(SwapFamily family){return family==SwapFamily::Fm1?"FM1":family==SwapFamily::Smk37?"SMK-37":"OTHER / UNKNOWN";}
+SwapFamily classifyPackageProduct(String product){
+ product.trim();if(product.startsWith("ota-")||product.startsWith("OTA-"))product=product.substring(4);
+ if(product.startsWith("FM-1"))return SwapFamily::Fm1;
+ if(product.startsWith("SMK-37")||product.startsWith("MKE-P37"))return SwapFamily::Smk37;
+ return SwapFamily::Other;
+}
+void rebuildSwapLibraries(){
+ swapFm1Files.clear();swapSmk37Files.clear();swapOtherFiles.clear();
+ for(const String& path:sdFirmwareFiles){String product;uint32_t size=0;
+  if(!readSdPackageHeader(path,product,size)){swapOtherFiles.push_back(path);continue;}
+  const SwapFamily family=classifyPackageProduct(product);
+  if(family==SwapFamily::Fm1)swapFm1Files.push_back(path);
+  else if(family==SwapFamily::Smk37)swapSmk37Files.push_back(path);
+  else swapOtherFiles.push_back(path);
+ }
+}
+void selectSwapLibrary(SwapFamily family){
+ swapFamily=family;
+ swapFirmwareFiles=family==SwapFamily::Fm1?swapFm1Files:family==SwapFamily::Smk37?swapSmk37Files:swapOtherFiles;
+ hubScrollIndex=0;sdBatchValidationRunning=false;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;
+ page=Page::Swap;drawPage();
+}
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -223,11 +249,11 @@ void scanSdFirmwareFiles(){
  scanSdFirmwareFolder("/",0);
  std::sort(sdFirmwareFiles.begin(),sdFirmwareFiles.end(),[](const String&a,const String&b){return a.compareTo(b)<0;});
  Serial.printf("[NEXUS][SD] Indexed %u FM1 package(s) across SD card\\n",
-               static_cast<unsigned>(sdFirmwareFiles.size()));
+               static_cast<unsigned>(swapFirmwareFiles.size()));
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "SWAP FIRMWARE";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::MidiSettings:return "MIDI CONTROL";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::Recovery:return "FM1 BACKUP & RECOVERY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";case Page::TouchDiag:return "TOUCH DIAGNOSTICS";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "SWAP FIRMWARE";case Page::SwapSelect:return "SELECT DEVICE LIBRARY";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::MidiSettings:return "MIDI CONTROL";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::Recovery:return "FM1 BACKUP & RECOVERY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";case Page::TouchDiag:return "TOUCH DIAGNOSTICS";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -513,8 +539,15 @@ void drawSD(){
  else label("No capacity data",20,211,1,MUTED);
  panel(10,244,220,26, PANEL2);label("Tap here to retry mount",45,252,1,ACCENT,PANEL2);
 }
+void drawSwapSelect(){
+ panel(10,50,220,36);label("FIRMWARE LIBRARIES",16,61,2,ACCENT);
+ panel(10,96,220,48,PANEL2);label("M-VAVE FM1",22,108,2,WHITE,PANEL2);label(String(swapFm1Files.size())+" PACKAGES",22,128,1,GREEN,PANEL2);
+ panel(10,151,220,48,PANEL2);label("M-VAVE SMK-37",22,163,2,WHITE,PANEL2);label(String(swapSmk37Files.size())+" PACKAGES",22,183,1,GREEN,PANEL2);
+ panel(10,206,220,48,PANEL2);label("OTHER / UNKNOWN",22,218,2,WHITE,PANEL2);label(String(swapOtherFiles.size())+" PACKAGES - REVIEW ID",22,238,1,AMBER,PANEL2);
+ label("Select a device family to browse",19,263,1,MUTED,BG);
+}
 void drawSwap(){
- panel(10,50,220,36);label("FM1 SWAP LIBRARY",18,61,2,ACCENT);
+ panel(10,50,220,36);label(String(swapFamilyName(swapFamily))+" SWAP LIBRARY",12,61,2,ACCENT);
  String status=!sdReady?sdMessage:(sdFirmwareFolderFound?"SD CARD PACKAGE STORE":"SD CARD INDEX UNAVAILABLE");
  label(status,16,96,1,sdFirmwareFolderFound?GREEN:AMBER,BG);
  String batchLine=sdBatchValidationRunning?("CHECK "+String(sdBatchValidationIndex)+"/"+String(sdFirmwareFiles.size())+"  OK "+String(sdBatchValidCount)+" BAD "+String(sdBatchRejectedCount)):(sdBatchValidationIndex?("RESULT  OK "+String(sdBatchValidCount)+"  BAD "+String(sdBatchRejectedCount)):"PACKAGES  "+String(sdFirmwareFiles.size())+"  •  VALIDATE ALL");
@@ -522,13 +555,15 @@ void drawSwap(){
  for(uint8_t row=0;row<5;row++){
   const uint16_t index=hubScrollIndex+row;const int y=132+row*22;
   panel(10,y,220,20,PANEL2);
-  if(index<sdFirmwareFiles.size()){
-   String title=sdFirmwareFiles[index].substring(sdFirmwareFiles[index].lastIndexOf('/')+1);
+  if(index<swapFirmwareFiles.size()){
+   String title=swapFirmwareFiles[index].substring(swapFirmwareFiles[index].lastIndexOf('/')+1);
    if(title.length()>23)title=title.substring(0,23);
    label(title,16,y+6,1,WHITE,PANEL2);
    String product;uint32_t size=0;
-   const bool headerOk=readSdPackageHeader(sdFirmwareFiles[index],product,size);
-   label(headerOk?"ID ONLY":"CHECK",174,y+6,1,headerOk?GREEN:AMBER,PANEL2);
+   const bool headerOk=readSdPackageHeader(swapFirmwareFiles[index],product,size);
+   const SwapFamily detected=headerOk?classifyPackageProduct(product):SwapFamily::Other;
+   const String idLabel=!headerOk?"CHECK":detected==SwapFamily::Fm1?"FM1":detected==SwapFamily::Smk37?"SMK37":"OTHER";
+   label(idLabel,174,y+6,1,headerOk?GREEN:AMBER,PANEL2);
   }else label(sdFirmwareFolderFound?"No more packages":"Insert SD card",16,y+6,1,MUTED,PANEL2);
  }
  panel(10,246,68,24,PANEL2);label("PREV",29,253,1,hubScrollIndex?ACCENT:MUTED,PANEL2);
@@ -885,7 +920,7 @@ void drawWifi(){
 }
 void drawPage(){
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::MidiSettings:drawMidiSettings();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::Recovery:drawRecovery();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;case Page::TouchDiag:drawTouchDiagnostics();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::SwapSelect:drawSwapSelect();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::MidiSettings:drawMidiSettings();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::Recovery:drawRecovery();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;case Page::TouchDiag:drawTouchDiagnostics();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
@@ -919,18 +954,24 @@ void onTap(int x,int y){
   drawPage();return;
  }
  if(page==Page::Dock && y>=242 && y<268){
-  page=Page::Swap;
+  page=Page::SwapSelect;
   hubScrollIndex=0;
   if(!sdReady)checkSD();
   scanSdFirmwareFiles();
+  rebuildSwapLibraries();
   drawPage();
   return;
+ }
+ if(page==Page::SwapSelect){
+  if(y>=96&&y<144){selectSwapLibrary(SwapFamily::Fm1);return;}
+  if(y>=151&&y<199){selectSwapLibrary(SwapFamily::Smk37);return;}
+  if(y>=206&&y<254){selectSwapLibrary(SwapFamily::Other);return;}
  }
  if(page==Page::Swap){
   if(y>=132&&y<242){
    const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-132)/22);
-   if(index<sdFirmwareFiles.size()){
-    selectedSdFirmwarePath=sdFirmwareFiles[index];
+   if(index<swapFirmwareFiles.size()){
+    selectedSdFirmwarePath=swapFirmwareFiles[index];
     selectedSdFirmwareProduct="";selectedSdFirmwareSize=0;
     selectedSdValidationAttempted=false;selectedSdValidation=nexus::fm1pkg::ValidationResult{};
     selectedSdFirmwareValid=readSdPackageHeader(selectedSdFirmwarePath,selectedSdFirmwareProduct,selectedSdFirmwareSize);
@@ -939,8 +980,8 @@ void onTap(int x,int y){
   }
   if(y>=246&&y<272){
    if(x<80)hubScrollIndex=hubScrollIndex>5?hubScrollIndex-5:0;
-   else if(x<154){if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;}
-   else if(!sdBatchValidationRunning&&!firmwareHub.busy()&&sdFirmwareFiles.size()){
+   else if(x<154){if(hubScrollIndex+5<swapFirmwareFiles.size())hubScrollIndex+=5;}
+   else if(!sdBatchValidationRunning&&!firmwareHub.busy()&&swapFirmwareFiles.size()){
     sdBatchValidationRunning=true;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;sdBatchLastStepAt=0;
     Serial.printf("[NEXUS][FM1] batch validation started for %u package(s)\\n",static_cast<unsigned>(sdFirmwareFiles.size()));
    }
@@ -1273,8 +1314,8 @@ void loop(){
  }
  if(sdBatchValidationRunning&&!firmwareHub.busy()&&millis()-sdBatchLastStepAt>=20){
   sdBatchLastStepAt=millis();
-  if(sdBatchValidationIndex<sdFirmwareFiles.size()){
-   const String packagePath=sdFirmwareFiles[sdBatchValidationIndex];
+  if(sdBatchValidationIndex<swapFirmwareFiles.size()){
+   const String packagePath=swapFirmwareFiles[sdBatchValidationIndex];
    File package=SD_MMC.open(packagePath,FILE_READ);
    nexus::fm1pkg::ValidationResult result;
    const bool opened=static_cast<bool>(package);
@@ -1282,7 +1323,7 @@ void loop(){
    if(package)package.close();
    if(valid)sdBatchValidCount++;else sdBatchRejectedCount++;
    Serial.printf("[NEXUS][FM1] batch %u/%u: %s — %s; product=%s; bytes=%lu\\n",
-    static_cast<unsigned>(sdBatchValidationIndex+1),static_cast<unsigned>(sdFirmwareFiles.size()),
+    static_cast<unsigned>(sdBatchValidationIndex+1),static_cast<unsigned>(swapFirmwareFiles.size()),
     packagePath.c_str(),opened?result.reason:"CANNOT OPEN FILE",result.product,
     static_cast<unsigned long>(result.fileSize));
    sdBatchValidationIndex++;
@@ -1290,7 +1331,7 @@ void loop(){
   if(sdBatchValidationIndex>=sdFirmwareFiles.size()){
    sdBatchValidationRunning=false;
    Serial.printf("[NEXUS][FM1] batch validation complete: %u valid, %u rejected, %u total\\n",
-    static_cast<unsigned>(sdBatchValidCount),static_cast<unsigned>(sdBatchRejectedCount),static_cast<unsigned>(sdFirmwareFiles.size()));
+    static_cast<unsigned>(sdBatchValidCount),static_cast<unsigned>(sdBatchRejectedCount),static_cast<unsigned>(swapFirmwareFiles.size()));
   }
   if(page==Page::Swap)drawPage();
  }
@@ -1340,7 +1381,7 @@ void loop(){
   if(swapListMoved){
    const int deltaY=swapListTouchStartY-swapListTouchLastY;
    const int steps=max(1,(abs(deltaY)+21)/22);
-   const uint16_t maxOffset=sdFirmwareFiles.size()>5?static_cast<uint16_t>(sdFirmwareFiles.size()-5):0;
+   const uint16_t maxOffset=swapFirmwareFiles.size()>5?static_cast<uint16_t>(swapFirmwareFiles.size()-5):0;
    if(deltaY>0)hubScrollIndex=min<uint16_t>(maxOffset,hubScrollIndex+steps);
    else if(deltaY<0)hubScrollIndex=hubScrollIndex>steps?hubScrollIndex-steps:0;
    drawPage();
