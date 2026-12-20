@@ -7,6 +7,11 @@
 namespace nexus {
 namespace fm1pkg {
 namespace {
+inline void serviceYield(){
+#ifdef ARDUINO
+ ::yield();
+#endif
+}
 constexpr uint32_t kBaseBlocks=20;
 constexpr uint32_t kMaxBlocks=64;
 constexpr uint32_t kBlockBytes=0x30;
@@ -113,7 +118,7 @@ bool imageCrc(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_
   const size_t chunk=std::min<uint32_t>(n,sizeof(buf));
   if(!logicalRead(f,cache,fileSize,blocks,imageSize,at,buf,chunk))return false;
   crc=crc16(buf,chunk,crc);at+=chunk;n-=chunk;
-  yield();
+  serviceYield();
  }
  result=crc;return true;
 }
