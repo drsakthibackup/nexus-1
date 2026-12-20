@@ -512,9 +512,11 @@ void drawDock(){
   label(hostActive?"USB HOST ACTIVE":"USB HOST WAITING",18,247,1,ACCENT,PANEL2);
   label("WAITING FOR FM1 DEVICE",18,259,1,WHITE,PANEL2);
  }
- // Keep the browse action above the fixed bottom navigation bar.
- panel(10,242,220,24,ACCENT);
- label("BROWSE FIRMWARE PACKAGES",25,249,1,TFT_BLACK,ACCENT);
+ // Two independent libraries: resident synth modules and full firmware packages.
+ panel(10,242,106,24,ACCENT);
+ label("NEXUS OS",29,249,1,TFT_BLACK,ACCENT);
+ panel(122,242,108,24,PANEL2);
+ label("FIRMWARE FILES",128,249,1,WHITE,PANEL2);
 }
 
 void drawNexusOS(){
