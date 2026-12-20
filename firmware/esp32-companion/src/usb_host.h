@@ -8,6 +8,8 @@ void poll();
 State state();
 const char* statusText();
 const char* deviceName();
+uint16_t vendorId();
+uint16_t productId();
 bool fm1Connected();
 bool fm1Detected();
 bool midiConnected();
