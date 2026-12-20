@@ -81,29 +81,6 @@ enum class Page:uint8_t { Home, Dock, SwapSelect, Swap, Tests, SD, Hub, HubDetai
 enum class SwapFamily:uint8_t { Fm1, Smk37, Other };
 SwapFamily swapFamily=SwapFamily::Fm1;
 std::vector<String> swapFm1Files,swapSmk37Files,swapOtherFiles,swapFirmwareFiles;
-const char* swapFamilyName(SwapFamily family){return family==SwapFamily::Fm1?"FM1":family==SwapFamily::Smk37?"SMK-37":"OTHER / UNKNOWN";}
-SwapFamily classifyPackageProduct(String product){
- product.trim();if(product.startsWith("ota-")||product.startsWith("OTA-"))product=product.substring(4);
- if(product.startsWith("FM-1"))return SwapFamily::Fm1;
- if(product.startsWith("SMK-37")||product.startsWith("MKE-P37"))return SwapFamily::Smk37;
- return SwapFamily::Other;
-}
-void rebuildSwapLibraries(){
- swapFm1Files.clear();swapSmk37Files.clear();swapOtherFiles.clear();
- for(const String& path:sdFirmwareFiles){String product;uint32_t size=0;
-  if(!readSdPackageHeader(path,product,size)){swapOtherFiles.push_back(path);continue;}
-  const SwapFamily family=classifyPackageProduct(product);
-  if(family==SwapFamily::Fm1)swapFm1Files.push_back(path);
-  else if(family==SwapFamily::Smk37)swapSmk37Files.push_back(path);
-  else swapOtherFiles.push_back(path);
- }
-}
-void selectSwapLibrary(SwapFamily family){
- swapFamily=family;
- swapFirmwareFiles=family==SwapFamily::Fm1?swapFm1Files:family==SwapFamily::Smk37?swapSmk37Files:swapOtherFiles;
- hubScrollIndex=0;sdBatchValidationRunning=false;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;
- page=Page::Swap;drawPage();
-}
 Page detailReturnPage=Page::Hub;
 enum class WifiField:uint8_t { SSID, Password };
 WifiField wifiField=WifiField::SSID;
@@ -233,6 +210,31 @@ bool readSdPackageHeader(const String& path,String& product,uint32_t& fileSize){
  }
  return !product.isEmpty();
 }
+
+const char* swapFamilyName(SwapFamily family){return family==SwapFamily::Fm1?"FM1":family==SwapFamily::Smk37?"SMK-37":"OTHER / UNKNOWN";}
+SwapFamily classifyPackageProduct(String product){
+ product.trim();if(product.startsWith("ota-")||product.startsWith("OTA-"))product=product.substring(4);
+ if(product.startsWith("FM-1"))return SwapFamily::Fm1;
+ if(product.startsWith("SMK-37")||product.startsWith("MKE-P37"))return SwapFamily::Smk37;
+ return SwapFamily::Other;
+}
+void rebuildSwapLibraries(){
+ swapFm1Files.clear();swapSmk37Files.clear();swapOtherFiles.clear();
+ for(const String& path:sdFirmwareFiles){String product;uint32_t size=0;
+  if(!readSdPackageHeader(path,product,size)){swapOtherFiles.push_back(path);continue;}
+  const SwapFamily family=classifyPackageProduct(product);
+  if(family==SwapFamily::Fm1)swapFm1Files.push_back(path);
+  else if(family==SwapFamily::Smk37)swapSmk37Files.push_back(path);
+  else swapOtherFiles.push_back(path);
+ }
+}
+void selectSwapLibrary(SwapFamily family){
+ swapFamily=family;
+ swapFirmwareFiles=family==SwapFamily::Fm1?swapFm1Files:family==SwapFamily::Smk37?swapSmk37Files:swapOtherFiles;
+ hubScrollIndex=0;sdBatchValidationRunning=false;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;
+ page=Page::Swap;drawPage();
+}
+
 
 void scanSdFirmwareFiles(){
  // Catalogue fetches and package downloads share SD_MMC; defer enumeration
