@@ -938,11 +938,14 @@ void onTap(int x,int y){
    }
   }
   if(y>=246&&y<272){
-   if(x<120){
-    if(!sdBatchValidationRunning&&!firmwareHub.busy()&&sdFirmwareFiles.size()){
-     sdBatchValidationRunning=true;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;sdBatchLastStepAt=0;
-     Serial.printf("[NEXUS][FM1] batch validation started for %u package(s)\\n",static_cast<unsigned>(sdFirmwareFiles.size()));
-    }
+   if(x<80)hubScrollIndex=hubScrollIndex>5?hubScrollIndex-5:0;
+   else if(x<154){if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;}
+   else if(!sdBatchValidationRunning&&!firmwareHub.busy()&&sdFirmwareFiles.size()){
+    sdBatchValidationRunning=true;sdBatchValidationIndex=0;sdBatchValidCount=0;sdBatchRejectedCount=0;sdBatchLastStepAt=0;
+    Serial.printf("[NEXUS][FM1] batch validation started for %u package(s)\\n",static_cast<unsigned>(sdFirmwareFiles.size()));
+   }
+   drawPage();return;
+  }
    }else if(hubScrollIndex+5<sdFirmwareFiles.size())hubScrollIndex+=5;
    drawPage();return;
   }
