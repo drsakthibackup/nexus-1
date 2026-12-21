@@ -31,6 +31,7 @@ static bool updateLoader[CFG_TUH_MIDI]{};
 static_assert(CFG_TUH_MIDI==4,"Keep updater endpoint tracking aligned with TinyUSB");
 static volatile bool massStoragePresent = false;
 static volatile bool fm1RomPresent = false;
+static volatile bool romInquiryVerified = false;
 static char currentName[48] = "";
 static volatile uint16_t currentVid = 0;
 static volatile uint16_t currentPid = 0;
@@ -158,6 +159,7 @@ uint16_t vendorId() { return currentVid; }
 uint16_t productId() { return currentPid; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
 bool fm1Detected() { return currentState == State::Fm1Found || currentState == State::Fm1RomFound; }
+bool fm1RomInquiryOk() { return fm1RomPresent && romInquiryVerified; }
 
 bool requestFm1Bootloader() {
   if (fm1RomPresent) return true;
@@ -257,7 +259,8 @@ alignas(64) static scsi_inquiry_resp_t romInquiry{};
 static bool romInquiryDone(uint8_t addr,const tuh_msc_complete_data_t* result) {
   uint16_t vid=0,pid=0;
   if(!tuh_vid_pid_get(addr,&vid,&pid)||vid!=0x4C4A||pid!=0x8057)return true;
-  if(result && result->csw && result->csw->status==0 && result->csw->data_residue==0)
+  romInquiryVerified = result && result->csw && result->csw->status==0 && result->csw->data_residue==0;
+  if(romInquiryVerified)
     setState(State::Fm1RomFound,"FM1 ROM INQUIRY OK");
   else
     setState(State::Fm1RomFound,"FM1 ROM INQUIRY FAILED");
@@ -270,6 +273,7 @@ void onMscMount(uint8_t deviceAddress) {
   const bool idRead = tuh_vid_pid_get(deviceAddress, &vid, &pid);
   currentVid = idRead ? vid : 0;
   currentPid = idRead ? pid : 0;
+  romInquiryVerified = false;
   fm1RomPresent = idRead &&
                   vid == 0x4C4A && pid == 0x8057;
   setState(fm1RomPresent ? State::Fm1RomFound : State::MassStorageFound,
@@ -285,6 +289,7 @@ void onMscUnmount(uint8_t deviceAddress) {
   (void)deviceAddress;
   massStoragePresent = false;
   fm1RomPresent = false;
+  romInquiryVerified = false;
   updateMidiState();
 }
 } // namespace nexus::usb
