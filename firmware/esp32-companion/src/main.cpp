@@ -181,6 +181,9 @@ uint32_t selectedSdFirmwareSize=0;
 bool selectedSdFirmwareValid=false;
 bool selectedSdValidationAttempted=false;
 nexus::fm1pkg::ValidationResult selectedSdValidation;
+enum class Fm1InstallUi:uint8_t { Idle, NeedsFm1, EnteringRom, WaitingRom, RomReady, Failed };
+Fm1InstallUi fm1InstallUi=Fm1InstallUi::Idle;
+uint32_t fm1InstallStartedAt=0;
 bool sdDeleteArmed=false;
 bool sdFirmwareFolderFound=false;
 bool sdRescanPending=false;
@@ -748,13 +751,33 @@ void drawHub(){
  panel(10,254,105,20,PANEL2);label(hubShowSd?"RESCAN SD":"REFRESH",29,260,1,ACCENT,PANEL2);
  panel(125,254,105,20,PANEL2);label(hubShowSd?"ONLINE HUB":"SD CARD",148,260,1,WHITE,PANEL2);
 }
+String fm1InstallStatusLine(){
+ switch(fm1InstallUi){
+  case Fm1InstallUi::NeedsFm1:return "CONNECT ONE FM1 - TAP INSTALL";
+  case Fm1InstallUi::EnteringRom:return "STEP 1/4 - ENTERING FM1 ROM";
+  case Fm1InstallUi::WaitingRom:return "STEP 1/4 - WAITING FOR ROM USB";
+  case Fm1InstallUi::RomReady:{
+   String detail=nexus::usb::deviceName();
+   if(detail.indexOf("INQUIRY OK")>=0)return "STEP 1/4 - ROM INQUIRY OK";
+   if(detail.indexOf("INQUIRY FAILED")>=0)return "ROM INQUIRY FAILED - RETRY";
+   return "STEP 1/4 - FM1 ROM DETECTED";
+  }
+  case Fm1InstallUi::Failed:return "ROM NOT DETECTED - TAP RETRY";
+  default:return "READY - TAP INSTALL";
+ }
+}
 void drawHubDetail(){
  panel(10,50,220,38);
  String title=selectedSdFirmwarePath.length()?selectedSdFirmwarePath.substring(selectedSdFirmwarePath.lastIndexOf('/')+1):selectedHubEntry.name;
  if(title.length()>25)title=title.substring(0,25);
  if(title.length()>17)title=title.substring(0,17);
  label(title,16,62,1,ACCENT);
- panel(174,55,56,25,PANEL2);label("INSTALL",178,64,1,AMBER,PANEL2);
+ String installAction=fm1InstallUi==Fm1InstallUi::RomReady?"ROM OK":
+   (fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom)?"WAIT...":"INSTALL";
+ const uint16_t installPanel=fm1InstallUi==Fm1InstallUi::RomReady?GREEN:
+   (fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom)?AMBER:PANEL2;
+ panel(174,55,56,25,installPanel);
+ label(installAction,178,64,1,installPanel==PANEL2?AMBER:TFT_BLACK,installPanel);
  int y=96;
  auto info=[&](const String& key,const String& value){
   if(value.isEmpty()||y>214)return;
@@ -786,8 +809,17 @@ void drawHubDetail(){
   if(status.length()>35)status=status.substring(0,35);
   label(status,16,218,1,firmwareHub.state()==nexus::hub::HubState::Failed?AMBER:MUTED,BG);
  }
- panel(10,224,220,20,PANEL);
- label(selectedSdFirmwarePath.length()?"VALIDATE PACKAGE":"FLASH FM1  •  LOCKED",18,230,1,selectedSdFirmwarePath.length()?ACCENT:AMBER,PANEL);
+ if(selectedSdFirmwarePath.length()){
+  const bool romReady=fm1InstallUi==Fm1InstallUi::RomReady;
+  const bool active=fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom;
+  const uint16_t statePanel=romReady?0x1A64:(active?AMBER:PANEL);
+  String installStatus=fm1InstallStatusLine();if(installStatus.length()>34)installStatus=installStatus.substring(0,34);
+  panel(10,224,220,20,statePanel);
+  label(installStatus,16,230,1,active?TFT_BLACK:(romReady?GREEN:ACCENT),statePanel);
+ }else{
+  panel(10,224,220,20,PANEL);
+  label("SAVE TO SD BEFORE INSTALL",18,230,1,AMBER,PANEL);
+ }
  panel(10,250,68,22,PANEL2);label("BACK",29,257,1,ACCENT,PANEL2);
  if(selectedSdFirmwarePath.length()){
   panel(86,250,144,22,sdDeleteArmed?AMBER:PANEL2);
@@ -1254,6 +1286,7 @@ void onTap(int x,int y){
    const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-132)/22);
    if(index<swapFirmwareFiles.size()){
     selectedSdFirmwarePath=swapFirmwareFiles[index];
+    fm1InstallUi=Fm1InstallUi::Idle;fm1InstallStartedAt=0;
     selectedSdFirmwareProduct="";selectedSdFirmwareSize=0;
     selectedSdValidationAttempted=false;selectedSdValidation=nexus::fm1pkg::ValidationResult{};
     selectedSdFirmwareValid=readSdPackageHeader(selectedSdFirmwarePath,selectedSdFirmwareProduct,selectedSdFirmwareSize);
@@ -1279,6 +1312,7 @@ void onTap(int x,int y){
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
    if(index<count){
     selectedSdFirmwarePath="";
+    fm1InstallUi=Fm1InstallUi::Idle;fm1InstallStartedAt=0;
     if(hubShowSd){
      selectedSdFirmwarePath=sdFirmwareFiles[index];
      selectedSdFirmwareProduct="";
@@ -1310,37 +1344,24 @@ void onTap(int x,int y){
     const bool queued=!firmwareHub.busy()&&firmwareHub.download(selectedHubEntry);
     Serial.printf("[NEXUS][FM1] INSTALL staging: save package to SD %s\\n",queued?"queued":"unavailable");
    }else if(nexus::usb::state()==nexus::usb::State::Fm1RomFound){
+    fm1InstallUi=Fm1InstallUi::RomReady;
     Serial.printf("[NEXUS][FM1] INSTALL source ready: %s (%lu bytes); FM1 ROM transport ready\\n",
       selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize));
    }else if(!nexus::usb::fm1Connected()){
+    fm1InstallUi=Fm1InstallUi::NeedsFm1;
     Serial.println("[NEXUS][FM1] INSTALL waiting: connect one FM1 in MIDI mode");
    }else{
     const bool requested=nexus::usb::requestFm1Bootloader();
+    fm1InstallUi=requested?Fm1InstallUi::EnteringRom:Fm1InstallUi::Failed;
+    fm1InstallStartedAt=requested?millis():0;
     Serial.printf("[NEXUS][FM1] INSTALL source: %s (%lu bytes); enter ROM %s\\n",
       selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize),
       requested?"requested":"refused");
    }
    drawPage();return;
   }
-  // Use a generous hit box: the FT6336 reports a few pixels of variation
-  // around the rendered validation row in portrait mode.
-  if(selectedSdFirmwarePath.length()&&y>=210&&y<250){
-   if(firmwareHub.busy()){Serial.println("[NEXUS][FM1] validation deferred while Hub is busy");drawPage();return;}
-   File package=SD_MMC.open(selectedSdFirmwarePath,FILE_READ);
-   selectedSdValidationAttempted=true;
-   if(package){
-    nexus::fm1pkg::validate(package,selectedSdValidation);
-    package.close();
-   }else{
-    selectedSdValidation=nexus::fm1pkg::ValidationResult{};
-    selectedSdValidation.reason="CANNOT OPEN FILE";
-   }
-   Serial.printf("[NEXUS][FM1] package validation: %s; product=%s; bytes=%lu; blocks=%lu\\n",
-     selectedSdValidation.reason,selectedSdValidation.product,
-     static_cast<unsigned long>(selectedSdValidation.fileSize),
-     static_cast<unsigned long>(selectedSdValidation.interleaveBlocks));
-   drawPage();return;
-  }
+  // Package validation is completed before this install page. The former
+  // validation-row tap is now reserved for live ROM/install status.
   if(y>=248&&y<276&&x<82){page=detailReturnPage;sdDeleteArmed=false;drawPage();return;}
   if(selectedSdFirmwarePath.length()&&y>=248&&y<276&&x>=86){
    if(!sdDeleteArmed){sdDeleteArmed=true;drawPage();return;}
@@ -1350,7 +1371,7 @@ void onTap(int x,int y){
     drawPage();return;
    }
    if(SD_MMC.remove(selectedSdFirmwarePath)){
-    selectedSdFirmwarePath="";sdDeleteArmed=false;scanSdFirmwareFiles();page=detailReturnPage;
+    selectedSdFirmwarePath="";fm1InstallUi=Fm1InstallUi::Idle;fm1InstallStartedAt=0;sdDeleteArmed=false;scanSdFirmwareFiles();page=detailReturnPage;
     Serial.println("[NEXUS][Hub] SD firmware deleted");
    }else{sdDeleteArmed=false;Serial.println("[NEXUS][Hub] SD firmware delete failed");}
    drawPage();return;
@@ -1580,6 +1601,20 @@ void loop(){
  nexus::dock::setMonitoring(page==Page::NexusOS||page==Page::SdModules);
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
+ bool fm1InstallUiChanged=false;
+ if((fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom) &&
+    currentUsbUiState==nexus::usb::State::Fm1RomFound){
+  fm1InstallUi=Fm1InstallUi::RomReady;fm1InstallUiChanged=true;
+ }else if(fm1InstallUi==Fm1InstallUi::EnteringRom &&
+          currentUsbUiState!=nexus::usb::State::Fm1Found){
+  fm1InstallUi=Fm1InstallUi::WaitingRom;fm1InstallUiChanged=true;
+ }
+ if((fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom) &&
+    fm1InstallStartedAt && millis()-fm1InstallStartedAt>15000u &&
+    currentUsbUiState!=nexus::usb::State::Fm1RomFound){
+  fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
+ }
+ if(fm1InstallUiChanged&&page==Page::HubDetail)drawPage();
  if(page==Page::Fm1Update){
   static auto prior=nexus::fm1os::Step::Idle;
   static int previousProgress=-1;
@@ -1602,9 +1637,9 @@ void loop(){
  const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName()) + String(nexus::dock::statusText()) + String(nexus::dock::moduleCount()) + "/" + String(nexus::dock::activeModuleIndex()) + "/" + String(nexus::dock::switchResult()) + "/" + String(nexus::dock::trialStatus()) + "/" + String(nexus::dock::trialBytes()/1024u);
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
-  if(page==Page::Home || page==Page::Dock || page==Page::NexusOS || page==Page::SdModules || page==Page::Tests) {trialInstallArmed=false;drawPage();}
+  if(page==Page::Home || page==Page::Dock || page==Page::NexusOS || page==Page::SdModules || page==Page::Tests || page==Page::HubDetail) {trialInstallArmed=false;drawPage();}
  }
- if((page==Page::Dock || page==Page::NexusOS || page==Page::SdModules || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){
+ if((page==Page::Dock || page==Page::NexusOS || page==Page::SdModules || page==Page::Tests || page==Page::Home || page==Page::HubDetail) && currentDockUiStatus != lastDockUiStatus){
   lastDockUiStatus = currentDockUiStatus;
   if(nexus::dock::trialResult()!=nexus::dock::TrialResult::RamPassed)trialInstallArmed=false;
   drawPage();
