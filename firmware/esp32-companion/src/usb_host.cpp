@@ -82,6 +82,11 @@ void productStringDone(tuh_xfer_t* transfer) {
   }
   fm1Present[index] = containsFm1(name);
   setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
+  if (fm1Present[index]) {
+    // Start the read-only fm1-dock HELLO/INFO handshake only after the
+    // product descriptor matches. This does not authorize any write command.
+    nexus::dock::begin(index);
+  }
 }
 
 void restoreUsbPhy() {
@@ -128,6 +133,9 @@ bool requestHost() {
 }
 
 void poll() {
+  // The resident-host session is independent of USB-host startup; it is idle
+  // until productStringDone identifies a compatible FM1 MIDI device.
+  nexus::dock::poll();
   if (!hostRequested || hostStarted || currentState == State::Error ||
       millis() < HOST_START_DELAY_MS) return;
   setState(State::Starting);
@@ -189,6 +197,7 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
 
 void onMidiUnmount(uint8_t index) {
   if (index >= CFG_TUH_MIDI) return;
+  nexus::dock::end(index);
   midiPresent[index] = false;
   fm1Present[index] = false;
   updateMidiState();

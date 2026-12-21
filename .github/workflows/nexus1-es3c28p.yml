@@ -87,6 +87,10 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ishared/protocol shared/protocol/tests/fm1dock_sysex_test.cpp -o /tmp/nexus1-protocol-test
           /tmp/nexus1-protocol-test
+      - name: Run NEXUS OS resident session tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pthread -Ifirmware/esp32-companion/tests/session_fakes -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/src/fm1dock_session.cpp firmware/esp32-companion/tests/fm1dock_session_test.cpp -o /tmp/nexus-fm1-session-test
+          /tmp/nexus-fm1-session-test
       - name: Run FM1 package validator fixture tests
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/tests/fakes -Ifirmware/esp32-companion/src firmware/esp32-companion/src/fm1_package_validator.cpp firmware/esp32-companion/tests/fm1_package_validator_test.cpp -o /tmp/nexus1-fm1-package-test
@@ -164,7 +168,7 @@ jobs:
               "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
               "size": len(data),
               "sha256": hashlib.sha256(data).hexdigest(),
-              "notes": "NEXUS-1 OTA-enabled release. Compatible firmware updates can be installed over Wi-Fi."
+              "notes": "NEXUS OS resident session test: HELLO, INFO, LIST and installed synth selection; matching boot logo. Full firmware swapping is not implemented."
           }
           payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)
@@ -207,8 +211,8 @@ jobs:
           First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
           After flashing, open serial monitor at 115200 baud.
           USB host mode is enabled. NEXUS-1 scans for USB-MIDI devices and identifies FM1 devices from their product descriptor.
-          For a matching FM1 device running compatible fm1-dock firmware, NEXUS-1 sends one read-only SysEx HELLO request and validates the matching HELLO response. The Hardware Test page reports the read-only session status.
-          No MIDI performance/control routing, preset/module listing, FM1 RAM-menu loading, firmware installation/backup/restore, engine deployment, or FM1 flash/write/delete/activation commands are performed by this build. The Hub's package download only saves a size- and SHA-256-verified .fwsc file to SD; it does not install it.
+          For a matching FM1 device running compatible resident firmware, NEXUS-1 performs HELLO/INFO/LIST discovery and enables installed synth selection in NEXUS OS. It reconciles changes from the actual device.
+          No full firmware installation, module deployment/deletion, bank writes, firmware backup/restore or RAM-menu loading is performed by this build. Installed synth selection changes the active module and the resident host may save its selection. The Hub's package download only saves a size- and SHA-256-verified .fwsc file to SD; it does not install it.
           The Firmware Hub refreshes and caches the HTTPS catalogue, lists local .fwsc packages, and supports a separate verified package download to /fm1/. Downloads are checked for HTTPS URL, safe .fwsc filename, catalogue size, exact byte count, and SHA-256 before promotion from a .part file. Downloading does not install or flash the FM1.
           USB CDC serial may stop when host mode starts; use the on-screen status indicators.
           EOF
@@ -219,11 +223,11 @@ jobs:
           Flash: 16MB
           CI build commit (GITHUB_SHA): ${GITHUB_SHA}
           Source commit: ${SOURCE_COMMIT}
-          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, and read-only fm1-dock HELLO request/response validation
+          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, and resident HELLO/INFO/LIST and installed synth selection
           Firmware Hub scope: HTTPS catalogue refresh/cache, local .fwsc indexing, and verified package download to SD; no FM1 installation/flash
           NEXUS-1 updater: dual-slot ESP32 OTA, HTTPS manifest/image, SHA-256 verification; physical OTA test NOT PERFORMED by CI
-          Not implemented: MIDI performance/control routing, preset/module listing, live MIDI monitor/transmit, FM1 RAM-menu loading, firmware installation/backup/restore, or FM1 flash/write/delete/activation operations
-          Protocol compatibility: read-only HELLO requires compatible fm1-dock firmware on the FM1
+          Not implemented: full firmware installation/backup/restore, module deployment/deletion, bank writes or RAM-menu loading. Physical selection tests remain outstanding.
+          Protocol compatibility: NEXUS OS resident selection requires compatible resident firmware on the FM1
           USB host hardware validation: NOT PERFORMED by CI
           FM1 HELLO hardware validation: NOT PERFORMED by CI
           Firmware Hub SD/HTTPS hardware validation: NOT PERFORMED by CI

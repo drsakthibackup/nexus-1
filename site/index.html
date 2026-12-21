@@ -42,7 +42,7 @@
       <div class="board-art" aria-hidden="true"><div class="board-screen"><span>NEXUS-1</span><i></i><i></i><i></i></div><div class="board-port"></div></div>
       <h2 id="esp-heading">NEXUS-1</h2>
       <p class="version">ES3C28P · 2.8-inch · 16 MB</p>
-      <p>Install the Wi-Fi OTA-enabled companion with Firmware Hub, SD library and touchscreen controls. After the initial USB install use Settings → Firmware Update.</p>
+      <p>Install the OTA-enabled companion with Firmware Hub, SD library, touchscreen controls and the NEXUS OS resident synth browser. Existing NEXUS-1 users can update in Settings → Firmware Update.</p>
       <aside>Only for the DIYMORE / LCDWIKI ES3C28P board. Not the 7-inch board. A USB install can replace or erase existing firmware and settings.</aside>
       <div class="panel">
         <p class="label">Current OTA channel · Build __BUILD_NUMBER__</p>
@@ -52,8 +52,8 @@
           <p class="status" slot="not-allowed">A secure HTTPS connection is required.</p>
         </esp-web-install-button>
         <details>
-          <summary>Matching NEXUS OS preview · Build 521</summary>
-          <p>This experimental companion adds the resident FM1 browser and two-way synth selection. It is separate from the OTA channel; a later OTA update may replace preview-only features.</p>
+          <summary>Previous companion preview · Build 521</summary>
+          <p>Older experimental build retained for comparison. The current OTA channel includes resident FM1 discovery and two-way installed synth selection.</p>
           <esp-web-install-button manifest="./manifest-es3c28p-preview521.json">
             <button slot="activate">Install companion preview #521</button>
             <p class="status" slot="unsupported">Web Serial unavailable. Use desktop Chrome or Edge.</p>
