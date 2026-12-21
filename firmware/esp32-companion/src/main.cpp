@@ -699,6 +699,9 @@ void drawSwap(){
   panel(10,y,220,20,PANEL2);
   if(index<swapFirmwareFiles.size()){
    String title=swapFirmwareFiles[index].substring(swapFirmwareFiles[index].lastIndexOf('/')+1);
+   // Give the genuine M-VAVE stock v0.15 package a clear library label.
+   // Keep its original SD path for selection and installation.
+   if(title.equalsIgnoreCase("FM-1_015.fwsc"))title="M-VAVE FM1 STOCK v0.15";
    if(title.length()>23)title=title.substring(0,23);
    label(title,16,y+6,1,WHITE,PANEL2);
    String product;uint32_t size=0;
