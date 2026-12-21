@@ -24,6 +24,7 @@ uint8_t inbox[kInboxPackets][4]{};
 unsigned inHead=0,inCount=0;
 uint8_t inputTarget=0xFF;
 bool linkChanged=false,overflow=false;
+uint32_t mountDelay=100,helloDelay=100;
 Phase phase=Phase::Idle;
 uint8_t targetIndex=0xFF,sequence=0,expectedReplyCommand=0,expectedSequence=0;
 uint32_t requestedAt=0,lastMonitor=0,listStarted=0;
@@ -73,7 +74,7 @@ bool readyLike(){return phase==Phase::Ready||phase==Phase::MonitorWaiting;}
 void resetSession(uint8_t index){
  if(runningTrial())finishTrial(TrialResult::Unknown,"LINK CHANGED - CHECK FM1");
  else if(trial!=TrialResult::Unknown)finishTrial(TrialResult::Idle,"CHECK SD MODULE");
- targetIndex=index;phase=index==0xFF?Phase::Idle:Phase::HelloPending;
+ helloDelay=mountDelay;targetIndex=index;phase=index==0xFF?Phase::Idle:Phase::HelloPending;
  requestedAt=millis();expectedReplyCommand=expectedSequence=0;rxSize=0;
  proto=abi=modules=0;activeIndex=0xFF;hostBusy=false;maxFile=0;
  clearInfo();clearList();verifying=ackGood=false;outcome="";
@@ -98,7 +99,7 @@ bool sendRequest(uint8_t command,const uint8_t*payload,size_t payloadSize,Phase 
  return true;
 }
 void startList(){clearList();phase=Phase::ListPending;requestedAt=millis();}
-void refresh(){clearList();clearInfo();phase=Phase::HelloPending;requestedAt=millis();}
+void refresh(){helloDelay=100;clearList();clearInfo();phase=Phase::HelloPending;requestedAt=millis();}
 bool validName(const uint8_t* p){
  if(!p[0])return false;
  for(unsigned i=0;i<24;i++){
@@ -113,7 +114,7 @@ bool activeListed(uint8_t index){
 }
 bool baselineReady(){
  if(!listDone||hostBusy||proto!=1||abi!=2||strcmp(board,"FM-1")||
-    strcmp(version,"NEXUS OS 0.1")||maxFile<nexus::trial::kSize||
+    (strcmp(version,"NEXUS OS 0.1")&&strcmp(version,"NEXUS OS 0.2"))||maxFile<nexus::trial::kSize||
     flashFree<nexus::trial::kFlashNeed||flashLargest<nexus::trial::kFlashNeed||
     modules!=2||synthCount!=2||listEntries!=2)return false;
  bool sine=false,keys=false;
@@ -213,7 +214,7 @@ void consumeFrame(){
      }
      if(synthCount>=kMaxSynthModules){fail(Phase::Rejected);return;}
      Module&m=synths[synthCount++];m.index=p[1];m.state=state;m.kind=kind;
-     m.version=readU32(p+4);m.size=readU32(p+8);copyField(m.name,sizeof(m.name),p+16,24);
+     m.version=readU32(p+4);m.size=readU32(p+8);m.address=readU32(p+12);copyField(m.name,sizeof(m.name),p+16,24);
     }
    }else if(kind>13||p[1]<0x80){fail(Phase::Rejected);return;}
    requestedAt=millis();
@@ -264,9 +265,9 @@ void consumePacket(const uint8_t* p){
  else if(cin==6){consumeByte(p[1]);consumeByte(p[2]);}
 }
 }
-void begin(uint8_t midiIndex){
+void begin(uint8_t midiIndex,uint32_t settleMs){
  std::lock_guard<std::mutex> lock(inboxLock);
- inputTarget=midiIndex;inHead=inCount=0;linkChanged=true;overflow=false;
+ mountDelay=settleMs;inputTarget=midiIndex;inHead=inCount=0;linkChanged=true;overflow=false;
 }
 void end(uint8_t midiIndex){
  std::lock_guard<std::mutex> lock(inboxLock);
@@ -303,7 +304,7 @@ void poll(){
   return;
  }
  if(phase==Phase::HelloPending){
-  if(millis()-requestedAt<100)return;
+  if(millis()-requestedAt<helloDelay)return;
   sendRequest(0x01,nullptr,0,Phase::HelloWaiting);return;
  }
  if(phase==Phase::InfoPending){sendRequest(0x03,nullptr,0,Phase::InfoWaiting);return;}
@@ -366,6 +367,12 @@ bool selectModule(const char*name){
   return sendRequest(0x21,nullptr,0,Phase::SelectWaiting);
  uint8_t payload[24]{};memcpy(payload,name,len);
  return sendRequest(0x22,payload,sizeof(payload),Phase::SelectWaiting);
+}
+bool readyForOsCheck(uint8_t index){
+ std::lock_guard<std::mutex> lock(inboxLock);
+ return !linkChanged&&!overflow&&inputTarget==index&&targetIndex==index&&
+   !runningTrial()&&!verifying&&!hostBusy&&phase==Phase::Ready&&listDone&&infoValid()&&
+   listEntries==modules&&synthCount==modules;
 }
 bool trialAllowed(){return targetIndex!=0xFF&&readyLike()&&!runningTrial()&&baselineReady();}
 bool startTrial(const uint8_t*data,size_t size,bool install){

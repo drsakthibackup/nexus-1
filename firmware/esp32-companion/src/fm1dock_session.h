@@ -8,9 +8,11 @@ struct Module {
   uint8_t kind;
   uint32_t version;
   uint32_t size;
+  uint32_t address;
   char name[24];
 };
-void begin(uint8_t midiIndex);
+void begin(uint8_t midiIndex, uint32_t settleMs=100);
+bool readyForOsCheck(uint8_t midiIndex);
 void end(uint8_t midiIndex);
 void poll();
 void setMonitoring(bool enabled);

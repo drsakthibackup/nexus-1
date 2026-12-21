@@ -10,6 +10,7 @@
 #include <ctype.h>
 #include <string.h>
 #include "fm1dock_session.h"
+#include "fm1_os_update.h"
 
 #ifndef BOARD_TUH_RHPORT
 #define BOARD_TUH_RHPORT 0
@@ -26,6 +27,8 @@ static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
 static volatile bool midiPresent[CFG_TUH_MIDI] = {};
 static volatile bool fm1Present[CFG_TUH_MIDI] = {};
+static bool updateLoader[CFG_TUH_MIDI]{};
+static_assert(CFG_TUH_MIDI==4,"Keep updater endpoint tracking aligned with TinyUSB");
 static volatile bool massStoragePresent = false;
 static volatile bool fm1RomPresent = false;
 static char currentName[48] = "";
@@ -82,10 +85,12 @@ void productStringDone(tuh_xfer_t* transfer) {
   }
   fm1Present[index] = containsFm1(name);
   setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
-  if (fm1Present[index]) {
+  if (fm1Present[index] && !updateLoader[index]) {
     // Start the read-only fm1-dock HELLO/INFO handshake only after the
     // product descriptor matches. This does not authorize any write command.
-    nexus::dock::begin(index);
+    // The FM1 skips its splash on incoming traffic. Only the initial
+    // unsolicited probe waits. Manual refresh and synth selection stay fast.
+    nexus::dock::begin(index,2200);
   }
 }
 
@@ -135,7 +140,8 @@ bool requestHost() {
 void poll() {
   // The resident-host session is independent of USB-host startup; it is idle
   // until productStringDone identifies a compatible FM1 MIDI device.
-  nexus::dock::poll();
+  if (!nexus::fm1os::ownsMidi()) nexus::dock::poll();
+  nexus::fm1os::poll();
   if (!hostRequested || hostStarted || currentState == State::Error ||
       millis() < HOST_START_DELAY_MS) return;
   setState(State::Starting);
@@ -188,6 +194,11 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
     currentVid = 0;
     currentPid = 0;
   }
+  tuh_bus_info_t bus{};
+  const bool routed=tuh_bus_info_get(deviceAddress,&bus);
+  updateLoader[index]=currentVid==0x1209 && currentPid==2;
+  nexus::fm1os::attach(index,routed?currentVid:0,routed?currentPid:0,
+                      {bus.rhport,bus.hub_addr,bus.hub_port});
   setState(State::MidiFound, "USB MIDI");
   memset(productStrings[index], 0, sizeof(productStrings[index]));
   if (!tuh_descriptor_get_product_string(deviceAddress, 0x0409, productStrings[index],
@@ -197,6 +208,7 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
 
 void onMidiUnmount(uint8_t index) {
   if (index >= CFG_TUH_MIDI) return;
+  nexus::fm1os::detach(index);
   nexus::dock::end(index);
   midiPresent[index] = false;
   fm1Present[index] = false;
@@ -240,7 +252,8 @@ void tuh_midi_rx_cb(uint8_t index, uint32_t) {
   if (index >= CFG_TUH_MIDI) return;
   uint8_t packets[64];
   while (uint32_t n = tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
-    nexus::dock::onMidiPackets(index, packets, n);
+    if (!nexus::fm1os::receive(index, packets, n))
+      nexus::dock::onMidiPackets(index, packets, n);
     for (uint32_t i = 0; i + 3 < n; i += 4) {
       const uint8_t cin = packets[i] & 0x0F;
       if ((cin >= 0x08 && cin <= 0x0E) || (cin >= 0x02 && cin <= 0x07)) {

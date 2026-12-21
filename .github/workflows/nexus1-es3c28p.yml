@@ -72,6 +72,34 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/prepare-nexus-installer.sh preview-site
+      - name: Add NEXUS OS FM1 0.2 update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p preview-site/firmware
+          gh api repos/${GITHUB_REPOSITORY}/actions/artifacts/17409991520/zip > /tmp/nexus-os-fm1-build.zip
+          unzip -p /tmp/nexus-os-fm1-build.zip nexus-os-fm1-preview.fwsc > preview-site/firmware/nexus-os-fm1-NX02-P4.fwsc
+          test "$(wc -c < preview-site/firmware/nexus-os-fm1-NX02-P4.fwsc)" = 611118
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          p=Path("preview-site/firmware/nexus-os-fm1-NX02-P4.fwsc")
+          manifest={
+              "channel":"nexus-os-fm1",
+              "product":"FM-1_921",
+              "loader":"ota-FM-1_900",
+              "abi":2,
+              "minor":2,
+              "build":4,
+              "size":p.stat().st_size,
+              "sha256":hashlib.sha256(p.read_bytes()).hexdigest(),
+              "file":p.name,
+              "notes":"NEXUS OS 0.2 with the extended startup logo. FM-1 only."
+          }
+          Path("preview-site/nexus-os-fm1.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest,indent=2))
+          PY
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -93,6 +121,8 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ishared/protocol shared/protocol/tests/fm1dock_sysex_test.cpp -o /tmp/nexus1-protocol-test
           /tmp/nexus1-protocol-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/tests/fm1_os_protocol_test.cpp -o /tmp/nexus1-fm1-os-protocol-test
+          /tmp/nexus1-fm1-os-protocol-test
       - name: Run NEXUS OS resident session tests
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -pthread -Ifirmware/esp32-companion/tests/session_fakes -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/src/fm1dock_session.cpp firmware/esp32-companion/src/nexus_trial_asset.cpp firmware/esp32-companion/tests/fm1dock_session_test.cpp -o /tmp/nexus-fm1-session-test

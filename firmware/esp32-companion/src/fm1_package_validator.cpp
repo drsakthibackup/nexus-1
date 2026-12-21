@@ -186,3 +186,38 @@ bool validate(File& file,ValidationResult& result){
 }
 } // namespace fm1pkg
 } // namespace nexus
+
+#include "fm1_os_image.h"
+
+namespace nexus::fm1os {
+bool unpackResident(uint8_t* raw, size_t size) {
+  using namespace nexus::fm1pkg;
+  if (!raw || size != kPackageBytes) return false;
+  char product[24]{};
+  if (!decodeProduct(raw, kBaseBlocks, product, sizeof(product)) ||
+      strcmp(product, kProduct) != 0) return false;
+  for (unsigned i = 0; i < kBaseBlocks; ++i)
+    memmove(raw + i * kKeptBytes, raw + i * kBlockBytes, kKeptBytes);
+  memmove(raw + kBaseBlocks * kKeptBytes, raw + kBaseBlocks * kBlockBytes,
+          size - kBaseBlocks * kBlockBytes);
+
+  // Reuse the existing FWSC validator primitives, with stricter limits
+  // for the resident update than for an ordinary Hub entry.
+  uint8_t head[64], entry[80];
+  memcpy(head, raw, sizeof(head));
+  decrypt(head, sizeof(head));
+  if (le16(head + 8) != 2 || le16(head) != crc16(head + 2, sizeof(head)-2) ||
+      le16(head + 2) != crc16(raw + sizeof(head), 2 * sizeof(entry))) return false;
+  for (unsigned i = 0; i < 2; ++i) {
+    memcpy(entry, raw + sizeof(head) + i * sizeof(entry), sizeof(entry));
+    decrypt(entry, sizeof(entry));
+    const uint32_t at = i ? kLoaderStart : kFlashStart;
+    const uint32_t n = i ? kLoaderBytes : kFlashBytes;
+    if (le16(entry) != (i ? 100 : 0) || le32(entry + 8) != at ||
+        le32(entry + 12) != n ||
+        strncmp(reinterpret_cast<const char*>(entry + 64), i ? "ota.bin" : "flash.bin", 16) ||
+        crc16(raw + at, n) != le16(entry + 4)) return false;
+  }
+  return true;
+}
+} // namespace nexus::fm1os
