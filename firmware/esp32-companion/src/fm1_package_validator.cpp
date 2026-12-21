@@ -3,6 +3,7 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#include <mbedtls/sha256.h>
 
 namespace nexus {
 namespace fm1pkg {
@@ -109,6 +110,12 @@ void decrypt(uint8_t* p,size_t n){
   key=static_cast<uint16_t>(key<<1)^(key&0x8000?0x1021:0);
  }
 }
+void decryptBlock(uint8_t* p,size_t n,uint16_t key){
+ for(size_t i=0;i<n;i++){
+  p[i]^=static_cast<uint8_t>(key&0xFF);
+  key=static_cast<uint16_t>(key<<1)^(key&0x8000?0x1021:0);
+ }
+}
 uint16_t le16(const uint8_t* p){return static_cast<uint16_t>(p[0]|(static_cast<uint16_t>(p[1])<<8));}
 uint32_t le32(const uint8_t* p){return static_cast<uint32_t>(p[0])|(static_cast<uint32_t>(p[1])<<8)|(static_cast<uint32_t>(p[2])<<16)|(static_cast<uint32_t>(p[3])<<24);}
 bool imageCrc(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_t imageSize,uint32_t at,uint32_t n,uint16_t& result){
@@ -122,13 +129,46 @@ bool imageCrc(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_
  }
  result=crc;return true;
 }
+bool decodedImageCrc(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_t imageSize,
+                     uint32_t at,uint32_t size,uint32_t stored,uint16_t& result){
+ if((at&31u)||stored<size||(stored&31u)||at>imageSize||stored>imageSize-at)return false;
+ uint8_t buf[512];uint16_t crc=0;uint32_t done=0;
+ while(done<stored){
+  const size_t chunk=std::min<uint32_t>(stored-done,sizeof(buf));
+  if(!logicalRead(f,cache,fileSize,blocks,imageSize,at+done,buf,chunk))return false;
+  for(size_t i=0;i<chunk;i+=32)
+   decryptBlock(buf+i,std::min<size_t>(32,chunk-i),static_cast<uint16_t>(0x980F^((at+done+i)>>2)));
+  const size_t useful=done<size?std::min<uint32_t>(chunk,size-done):0;
+  crc=crc16(buf,useful,crc);done+=chunk;serviceYield();
+ }
+ result=crc;return true;
+}
+bool hashFile(File& file,char out[65]){
+ mbedtls_sha256_context sha;
+ mbedtls_sha256_init(&sha);
+ if(mbedtls_sha256_starts(&sha,0)!=0){mbedtls_sha256_free(&sha);return false;}
+ if(!file.seek(0)){mbedtls_sha256_free(&sha);return false;}
+ uint8_t buf[4096];uint32_t remaining=static_cast<uint32_t>(file.size());
+ while(remaining){
+  const size_t wanted=std::min<uint32_t>(remaining,sizeof(buf));
+  const size_t got=file.read(buf,wanted);
+  if(got!=wanted||mbedtls_sha256_update(&sha,buf,got)!=0){mbedtls_sha256_free(&sha);return false;}
+  remaining-=got;serviceYield();
+ }
+ uint8_t digest[32];
+ const bool ok=mbedtls_sha256_finish(&sha,digest)==0;
+ mbedtls_sha256_free(&sha);
+ if(!ok)return false;
+ for(unsigned i=0;i<32;i++)snprintf(out+i*2,3,"%02x",digest[i]);
+ out[64]=0;return true;
+}
 bool intact(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_t imageSize){
  uint8_t header[0x40];
  if(!logicalRead(f,cache,fileSize,blocks,imageSize,0,header,sizeof(header)))return false;
  decrypt(header,sizeof(header));
  const uint32_t count=le16(header+8);
  uint16_t crc=0;
- if(crc16(header+2,0x3E)!=le16(header)||count<1||count>8||
+ if(crc16(header+2,0x3E)!=le16(header)||count<1||count>12||
     imageSize<0x40+0x50*count||
     !imageCrc(f,cache,fileSize,blocks,imageSize,0x40,0x50*count,crc)||crc!=le16(header+2))return false;
  for(uint32_t i=0;i<count;i++){
@@ -136,9 +176,12 @@ bool intact(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_t 
   if(!logicalRead(f,cache,fileSize,blocks,imageSize,0x40+i*0x50,entry,sizeof(entry)))return false;
   decrypt(entry,sizeof(entry));
   const uint32_t type=le16(entry);
-  const uint32_t offset=le32(entry+8),length=le32(entry+12);
-  if(offset>imageSize||length>imageSize-offset)return false;
-  if((type==0||type==100)&&(!imageCrc(f,cache,fileSize,blocks,imageSize,offset,length,crc)||crc!=le16(entry+4)))return false;
+  const uint32_t offset=le32(entry+8),length=le32(entry+12),stored=le32(entry+16),encrypted=le32(entry+24);
+  if(offset>imageSize||length>imageSize-offset||stored<length||stored>imageSize-offset||
+     (encrypted&&encrypted!=stored))return false;
+  const bool crcOk=encrypted ? decodedImageCrc(f,cache,fileSize,blocks,imageSize,offset,length,stored,crc) :
+                               imageCrc(f,cache,fileSize,blocks,imageSize,offset,length,crc);
+  if(!crcOk||crc!=le16(entry+4))return false;
  }
  return true;
 }
@@ -179,10 +222,55 @@ bool validate(File& file,ValidationResult& result){
  if(standardOk){
   result.interleaveBlocks=kBaseBlocks;
   result.imageSize=fallbackSize;
+ }else if(extendedOk){
+  result.interleaveBlocks=blocks;
+  result.imageSize=imageSize;
  }
  result.integrityValid=ok;
+ if(ok&&!hashFile(file,result.sha256)){result.reason="SHA-256 READ FAILED";result.integrityValid=false;return false;}
  result.reason=ok?"INTEGRITY VERIFIED":"IMAGE CRC / STRUCTURE FAILED";
  return ok;
+}
+
+bool logicalRead(File& file,const ValidationResult& package,uint32_t at,uint8_t* out,size_t n){
+ if(!file||!package.integrityValid||!out||at>package.imageSize||n>package.imageSize-at)return false;
+ const uint32_t head=package.interleaveBlocks*kKeptBytes;
+ while(n){
+  uint32_t raw=0;size_t take=0;
+  if(at<head){raw=(at/kKeptBytes)*kBlockBytes+(at%kKeptBytes);take=std::min<size_t>(n,kKeptBytes-(at%kKeptBytes));}
+  else{raw=at+package.interleaveBlocks;take=n;}
+  if(!file.seek(raw)||file.read(out,take)!=take)return false;
+  at+=take;out+=take;n-=take;
+ }
+ return true;
+}
+
+bool findEntry(File& file,const ValidationResult& package,uint16_t type,const char* name,Entry& out){
+ uint8_t header[64];
+ if(!logicalRead(file,package,0,header,sizeof(header)))return false;
+ decrypt(header,sizeof(header));
+ const uint16_t count=le16(header+8);
+ for(uint16_t i=0;i<count;i++){
+  uint8_t raw[80];
+  if(!logicalRead(file,package,64+i*80,raw,sizeof(raw)))return false;
+  decrypt(raw,sizeof(raw));
+  if(le16(raw)!=type)continue;
+  char entryName[17]{};memcpy(entryName,raw+64,16);
+  if(name&&strcmp(name,entryName))continue;
+  out={};out.type=type;out.crc=le16(raw+4);out.offset=le32(raw+8);out.size=le32(raw+12);
+  out.stored=le32(raw+16);out.encrypted=le32(raw+24);memcpy(out.name,entryName,sizeof(out.name));
+  return true;
+ }
+ return false;
+}
+
+bool decodedEntryRead(File& file,const ValidationResult& package,const Entry& entry,
+                      uint32_t offset,uint8_t* out,size_t n){
+ if(!out||(offset&31u)||(n&31u)||offset>entry.stored||n>entry.stored-offset||!entry.encrypted)return false;
+ if(!logicalRead(file,package,entry.offset+offset,out,n))return false;
+ for(size_t i=0;i<n;i+=32)
+  decryptBlock(out+i,32,static_cast<uint16_t>(0x980F^((entry.offset+offset+i)>>2)));
+ return true;
 }
 } // namespace fm1pkg
 } // namespace nexus
