@@ -22,6 +22,9 @@ namespace {
 constexpr uint32_t HOST_START_DELAY_MS = 1800;
 static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
+static volatile uint8_t bootloaderAddress = 0;
+constexpr uint16_t FM1_BOOT_VID = 0x4C4A;
+constexpr uint16_t FM1_BOOT_PID = 0x8057;
 static volatile bool midiPresent[CFG_TUH_MIDI] = {};
 static volatile bool fm1Present[CFG_TUH_MIDI] = {};
 static char currentName[48] = "";
@@ -44,6 +47,7 @@ bool containsFm1(const char* value) {
 }
 
 void updateMidiState() {
+  if (bootloaderAddress) { setState(State::BootloaderFound, "FM1 BOOTLOADER"); return; }
   bool anyMidi = false, anyFm1 = false;
   for (int i = 0; i < CFG_TUH_MIDI; ++i) {
     anyMidi = anyMidi || midiPresent[i];
@@ -119,6 +123,7 @@ void poll() {
 State state() { return currentState; }
 const char* deviceName() { return currentName; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
+bool bootloaderConnected() { return bootloaderAddress != 0; }
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
 
 const char* statusText() {
@@ -129,13 +134,23 @@ const char* statusText() {
     case State::DeviceFound: return "USB DEVICE FOUND";
     case State::MidiFound: return "MIDI DEVICE FOUND";
     case State::Fm1Found: return "FM1 CONNECTED";
+    case State::BootloaderFound: return "FM1 BOOTLOADER FOUND";
     case State::Error: return "USB HOST ERROR";
   }
   return "USB STATUS UNKNOWN";
 }
 
-void onUsbDeviceMount() {
+void onUsbDeviceMount(uint8_t deviceAddress) {
+  uint16_t vid=0, pid=0;
+  if (tuh_vid_pid_get(deviceAddress, &vid, &pid) && vid==FM1_BOOT_VID && pid==FM1_BOOT_PID) {
+    bootloaderAddress=deviceAddress;
+    setState(State::BootloaderFound, "FM1 BOOTLOADER");
+    return;
+  }
   if (currentState == State::HostReady) setState(State::DeviceFound);
+}
+void onUsbDeviceUnmount(uint8_t deviceAddress) {
+  if (bootloaderAddress==deviceAddress) { bootloaderAddress=0; updateMidiState(); }
 }
 
 void onMidiMount(uint8_t index, uint8_t deviceAddress) {
@@ -159,10 +174,9 @@ void onMidiUnmount(uint8_t index) {
 
 extern "C" {
 void tuh_mount_cb(uint8_t deviceAddress) {
-  (void)deviceAddress;
-  nexus::usb::onUsbDeviceMount();
+  nexus::usb::onUsbDeviceMount(deviceAddress);
 }
-void tuh_umount_cb(uint8_t deviceAddress) { (void)deviceAddress; }
+void tuh_umount_cb(uint8_t deviceAddress) { nexus::usb::onUsbDeviceUnmount(deviceAddress); }
 void tuh_midi_descriptor_cb(uint8_t, const tuh_midi_descriptor_cb_t*) {}
 void tuh_midi_mount_cb(uint8_t index, const tuh_midi_mount_cb_t* mount) {
   if (mount) nexus::usb::onMidiMount(index, mount->daddr);
