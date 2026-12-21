@@ -12,6 +12,9 @@ uint16_t vendorId();
 uint16_t productId();
 bool fm1Connected();
 bool fm1Detected();
+// Ask the detected FM1 MIDI firmware to reboot into its ROM USB-MSC loader.
+// This only enters the loader; it does not erase or write flash.
+bool requestFm1Bootloader();
 bool midiConnected();
 uint32_t midiRxEventCount();
 void midiLastMessage(char* out, uint8_t capacity);
