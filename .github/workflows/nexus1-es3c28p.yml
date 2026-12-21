@@ -97,14 +97,14 @@ jobs:
           if-no-files-found: error
 
       - name: Upload GitHub Pages site
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
           # Unique per attempt: reruns cannot leave multiple "github-pages" artifacts.
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy installer website
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
         id: deployment
         uses: actions/deploy-pages@v4
         with:
