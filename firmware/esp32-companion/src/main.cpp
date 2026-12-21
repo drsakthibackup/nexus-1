@@ -1623,6 +1623,12 @@ void loop(){
    fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
   }
  }
+ // ROM can disappear during USB re-enumeration or cable removal.
+ // Never leave a stale green ROM OK indicator after the device is gone.
+ if(fm1InstallUi==Fm1InstallUi::RomReady &&
+    currentUsbUiState!=nexus::usb::State::Fm1RomFound){
+  fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
+ }
  if(fm1InstallUiChanged&&page==Page::HubDetail)drawPage();
  if(page==Page::Fm1Update){
   static auto prior=nexus::fm1os::Step::Idle;
