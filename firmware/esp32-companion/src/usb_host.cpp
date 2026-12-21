@@ -158,6 +158,43 @@ uint16_t vendorId() { return currentVid; }
 uint16_t productId() { return currentPid; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
 bool fm1Detected() { return currentState == State::Fm1Found || currentState == State::Fm1RomFound; }
+
+bool requestFm1Bootloader() {
+  if (fm1RomPresent) return true;
+  if (nexus::fm1os::ownsMidi()) return false;
+
+  int target = -1;
+  uint8_t matches = 0;
+  for (uint8_t i = 0; i < CFG_TUH_MIDI; ++i) {
+    if (midiPresent[i] && fm1Present[i] && tuh_midi_mounted(i)) {
+      target = i;
+      ++matches;
+    }
+  }
+  // Never broadcast a destructive-mode transition when the target is
+  // ambiguous. The actual flash writer will require this same single-FM1 rule.
+  if (matches != 1 || target < 0) return false;
+
+  // FM1's documented loader-entry key used by the stock updater. Sending it
+  // only causes USB re-enumeration into ROM VID:PID 4C4A:8057.
+  static constexpr uint8_t kBootloaderKey[] = {
+    0xF0, 0x22, 0x24, 0x35, 0x7D, 0xF7
+  };
+
+  // Stop resident-module traffic before asking the device to leave MIDI mode.
+  nexus::dock::end(static_cast<uint8_t>(target));
+  const uint32_t queued = tuh_midi_stream_write(
+      static_cast<uint8_t>(target), 0, kBootloaderKey, sizeof(kBootloaderKey));
+  tuh_midi_write_flush(static_cast<uint8_t>(target));
+  if (queued != sizeof(kBootloaderKey)) {
+    nexus::dock::begin(static_cast<uint8_t>(target), 100);
+    return false;
+  }
+
+  setState(State::Fm1Found, "ENTERING FM1 ROM");
+  return true;
+}
+
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
 uint32_t midiRxEventCount() { return midiRxEvents; }
 void midiLastMessage(char* out, uint8_t capacity) { if (!out || !capacity) return; portENTER_CRITICAL(&stateMux); strlcpy(out, midiLast, capacity); portEXIT_CRITICAL(&stateMux); }
