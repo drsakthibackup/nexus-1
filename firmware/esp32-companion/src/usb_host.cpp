@@ -24,22 +24,35 @@ static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
 static volatile uint8_t bootloaderAddress = 0;
 static volatile bool bootloaderMscInterface = false;
+static volatile uint8_t bootloaderBulkIn = 0;
+static volatile uint8_t bootloaderBulkOut = 0;
 static uint8_t bootloaderConfig[256] __attribute__((aligned(4))) = {};
 
 void bootloaderConfigDone(tuh_xfer_t* transfer) {
   if (!transfer || transfer->result != XFER_RESULT_SUCCESS || transfer->daddr != bootloaderAddress) return;
   const uint16_t total = (uint16_t)bootloaderConfig[2] | ((uint16_t)bootloaderConfig[3] << 8);
   const uint16_t limit = total < sizeof(bootloaderConfig) ? total : sizeof(bootloaderConfig);
-  // Descriptor-only inspection; no interface claim, SCSI commands, erase or writes.
-  for (uint16_t i=0; i+9<=limit && bootloaderConfig[i]>=2;) {
+  // Descriptor-only inspection: identify MSC and both bulk endpoint addresses.
+  // Do not claim endpoints or send any SCSI commands in this stage.
+  bool inMsc = false;
+  uint8_t inEp = 0, outEp = 0;
+  for (uint16_t i=0; i+2<=limit;) {
     const uint8_t len=bootloaderConfig[i];
-    if (i+len>limit) break;
-    if (bootloaderConfig[i+1]==TUSB_DESC_INTERFACE && len>=9 && bootloaderConfig[i+5]==TUSB_CLASS_MSC) {
-      bootloaderMscInterface=true;
-      break;
+    if (len<2 || i+len>limit) break;
+    const uint8_t type=bootloaderConfig[i+1];
+    if (type==TUSB_DESC_INTERFACE && len>=9) {
+      inMsc = bootloaderConfig[i+5]==TUSB_CLASS_MSC;
+      if (inMsc) bootloaderMscInterface=true;
+    } else if (type==TUSB_DESC_ENDPOINT && len>=7 && inMsc &&
+               (bootloaderConfig[i+3] & 0x03)==TUSB_XFER_BULK) {
+      const uint8_t ep=bootloaderConfig[i+2];
+      if (ep & 0x80) inEp=ep;
+      else outEp=ep;
     }
     i+=len;
   }
+  bootloaderBulkIn=inEp;
+  bootloaderBulkOut=outEp;
 }
 
 constexpr uint16_t FM1_BOOT_VID = 0x4C4A;
@@ -146,6 +159,7 @@ const char* deviceName() { return currentName; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
 bool bootloaderConnected() { return bootloaderAddress != 0; }
 bool bootloaderStorageInterfaceFound() { return bootloaderAddress != 0 && bootloaderMscInterface; }
+bool bootloaderBulkEndpointsFound() { return bootloaderAddress != 0 && bootloaderMscInterface && bootloaderBulkIn && bootloaderBulkOut; }
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
 
 const char* statusText() {
@@ -168,6 +182,7 @@ void onUsbDeviceMount(uint8_t deviceAddress) {
   if (vid==FM1_BOOT_VID && pid==FM1_BOOT_PID) {
     bootloaderAddress=deviceAddress;
     bootloaderMscInterface=false;
+    bootloaderBulkIn=bootloaderBulkOut=0;
     memset(bootloaderConfig, 0, sizeof(bootloaderConfig));
     // Request only the USB configuration descriptor to identify MSC class.
     tuh_descriptor_get_configuration(deviceAddress, 0, bootloaderConfig, sizeof(bootloaderConfig), bootloaderConfigDone, 0);
@@ -177,7 +192,7 @@ void onUsbDeviceMount(uint8_t deviceAddress) {
   if (currentState == State::HostReady) setState(State::DeviceFound);
 }
 void onUsbDeviceUnmount(uint8_t deviceAddress) {
-  if (bootloaderAddress==deviceAddress) { bootloaderAddress=0; bootloaderMscInterface=false; updateMidiState(); }
+  if (bootloaderAddress==deviceAddress) { bootloaderAddress=0; bootloaderMscInterface=false; bootloaderBulkIn=bootloaderBulkOut=0; updateMidiState(); }
 }
 
 void onMidiMount(uint8_t index, uint8_t deviceAddress) {
