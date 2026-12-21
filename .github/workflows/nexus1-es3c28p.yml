@@ -54,8 +54,8 @@ jobs:
           cp "$BUILD/firmware.elf" "$OUT/"
           cp "$BUILD/firmware.factory.bin" "$OUT/nexus1-es3c28p-merged.bin"
           mkdir -p site/firmware
-          cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-0.3.4-merged.bin
-          cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-build27.bin
+          cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-0.3.5-merged.bin
+          cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-build28.bin
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-merged.bin
           cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
           NEXUS-1 ES3C28P hardware-test build
@@ -83,7 +83,7 @@ jobs:
           Framework: Arduino ESP32
           Flash: 16MB
           Build commit: ${GITHUB_SHA}
-          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB host MIDI-device enumeration and FM1 product-name detection
+          Firmware scope: display/touch UI, navigation, XY touch test, Firmware Hub SD package browser, USB host MIDI-device enumeration and FM1 product-name detection
           Not implemented: MIDI/SysEx control, firmware transfer/deployment, live MIDI monitor/transmit
           USB host hardware validation: NOT PERFORMED by CI
           Physical hardware validation: NOT PERFORMED by CI

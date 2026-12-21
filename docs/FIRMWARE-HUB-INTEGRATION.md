@@ -29,7 +29,7 @@ This is metadata parsing only. It does **not** yet connect to Wi-Fi, fetch the c
 1. Add Wi-Fi provisioning and a non-blocking network task.
 2. Fetch `catalog.json` over certificate-validated HTTPS; save to a temporary SD file, validate it, then atomically replace the cache.
 3. Persist the ETag and last successful update timestamp. Handle HTTP 304 without replacing the cache.
-4. Add the Firmware Hub page: search, device filters (FM-1 / SMK-37), stock/beta labels, package details and local/online status.
+4. Add the Firmware Hub page: search, device filters (FM-1 / SMK-37), stock/beta labels, package details and local/online status. The first hardware-browser slice now scans the SD-card root and `/firmware` for `.fwsc` and `.bin` packages and displays a bounded local list.
 5. Add package downloads as a separate job with progress, cancellation, size/SHA-256/product verification and a temporary filename.
 6. Implement FM-1 USB discovery and compatibility checks before enabling any install action.
 

@@ -26,6 +26,13 @@
 - [ ] Implement safe install, selection, rollback, and removal.
 - [ ] Add preset and backup management.
 
+### Firmware Hub hardware slice
+- [x] Add a dedicated Firmware Hub screen.
+- [x] Scan SD-card root and `/firmware` for local `.fwsc`/`.bin` packages.
+- [x] Display package names and sizes with a bounded list.
+- [ ] Verify package size/SHA-256/product before enabling any install action.
+- [ ] Implement FM1 backup, staged transfer, rollback and deployment.
+
 ## Phase 4 — Performance tools
 - [ ] MIDI routing and monitor.
 - [ ] XY controller profiles and MIDI Learn.
