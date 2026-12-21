@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0a1021">
 <title>NEXUS Firmware Installer</title>
-<link rel="stylesheet" href="./installer.css">
+<link rel="stylesheet" href="./installer.css?v=connection2">
 <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
-<script type="module" src="./fm1-installer.js"></script>
+<script type="module" src="./fm1-installer.js?v=connection2"></script>
 </head>
 <body>
 <main>
@@ -27,6 +27,8 @@
       <aside>FM1 only. Not SMK-37. This preview has passed automated build checks, not physical testing. Existing full firmware images are not yet instant-swappable.</aside>
       <div class="panel">
         <button type="button" id="fm1-connect" class="secondary">Connect FM1</button>
+        <label for="fm1-port" class="port-label">MIDI port</label>
+        <select id="fm1-port" disabled><option value="">Automatic detection</option></select>
         <p id="fm1-device" class="status" role="status" aria-live="polite">No FM1 connected</p>
         <label class="check"><input type="checkbox" id="fm1-backup"> <span>I have saved a full backup with <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> and verified an original supported FM1 flash chip (not the newer B36014).</span></label>
         <button type="button" id="fm1-install" disabled>Install NEXUS OS</button>

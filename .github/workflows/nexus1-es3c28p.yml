@@ -16,6 +16,7 @@ on:
       - "shared/protocol/**"
       - "site/**"
       - "scripts/prepare-nexus-installer.sh"
+      - "scripts/prepare-connection-fix-pages.sh"
       - "tests/nexus-installer.test.mjs"
       - ".github/workflows/nexus1-es3c28p.yml"
   pull_request:
@@ -26,8 +27,34 @@ on:
   workflow_dispatch:
 
 jobs:
+  deploy-connection-fix:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/firmware-hub-build61' && contains(github.event.head_commit.message, '[connection-fix]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify and update installer only, preserve OTA Build 522
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-connection-fix-pages.sh publish-site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: publish-site
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Deploy repaired installer website
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
   preview-assets:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61' && !contains(github.event.head_commit.message, '[connection-fix]')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -52,7 +79,7 @@ jobs:
           retention-days: 7
   build-es3c28p:
     needs: preview-assets
-    if: ${{ !cancelled() && (needs.preview-assets.result == 'success' || needs.preview-assets.result == 'skipped') }}
+    if: ${{ !cancelled() && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[connection-fix]')) && (needs.preview-assets.result == 'success' || needs.preview-assets.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

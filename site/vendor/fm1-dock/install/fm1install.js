@@ -19,8 +19,8 @@
 //     import { installButton } from "/fm1-dock/install/fm1install.js";
 //     for (const el of document.querySelectorAll("[data-fm1-install]")) installButton(el, el.dataset.fm1Install);
 //   </script>
-import { Updater, sameKeyboard } from "./fm1ota.js";
-import { pairPorts, looksOurs } from "./ports.js";
+import { Updater, sameKeyboard } from "./fm1ota.js?v=connection2";
+import { pairPorts, looksOurs, NOT_DEVICE } from "./ports.js";
 import { Dock, CMD, moduleInfo, hbkPack, hbkUnpack, isAdded } from "../dock.js";
 
 const SITE = new URL("../", import.meta.url);           // fm1-dock's site: fw/ is there
@@ -255,7 +255,7 @@ export async function installOn(midi, pkg, name, ask, step) {
 // the FM-1 on midi that runs fm1-dock (it answers HELLO): { dock, hello } or null; its ports paired as ports.js does
 // (Windows may name its input and output apart), MIDI ports of other names left alone
 export async function findDock(midi) {
-  for (const p of pairPorts(midi.inputs, midi.outputs).filter(looksOurs).slice(0, 6)) {   // (paired names first)
+  for (const p of pairPorts(midi.inputs, midi.outputs).filter(p => looksOurs(p) || (midi.nexusRestricted === true && !NOT_DEVICE.test(p.input.name || "") && !NOT_DEVICE.test(p.output.name || ""))).slice(0, 6)) {   // (paired names first)
     const dock = new Dock(p.input, p.output);
     try { return { dock, hello: await dock.hello() }; } catch (_) { dock.close(); }
   }

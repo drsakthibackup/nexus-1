@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // NEXUS OS browser installer. Firmware transport/package checks use the pinned
 // fm1-dock WebMIDI implementation; see vendor/fm1-dock/NOTICE.txt.
-import { Updater } from "./vendor/fm1-dock/install/fm1ota.js";
-import { NOT_DEVICE } from "./vendor/fm1-dock/install/ports.js";
-import { checkPackage, installOn, findDock } from "./vendor/fm1-dock/install/fm1install.js";
+import { Updater } from "./vendor/fm1-dock/install/fm1ota.js?v=connection2";
+import { NOT_DEVICE, looksOurs, pairPorts, portKey } from "./vendor/fm1-dock/install/ports.js";
+import { checkPackage, installOn, findDock } from "./vendor/fm1-dock/install/fm1install.js?v=connection2";
 
 export const PACKAGE = Object.freeze({
   file: "nexus-os-fm1-preview.fwsc",
@@ -12,26 +12,72 @@ export const PACKAGE = Object.freeze({
   sha256: "bdbcd07db557fd773b74c85c354b1bf7ab653c0d67735fc07e453cd62b80dc26"
 });
 export function isSupportedIdentity(id) {
-  return !!id && (id.model === "FM-1" || (id.model === "ota-FM-1" && id.text === "ota-" + PACKAGE.product));
+  return !!id && (
+    (id.model === "FM-1" && /^FM-1_\d+$/.test(id.text) && !/^FM-1_80000\d\d$/.test(id.text)) ||
+    (id.model === "ota-FM-1" && id.text === "ota-" + PACKAGE.product)
+  );
 }
-export function singleDeviceAccess(access) {
-  const ports = (map) => {
-    const live = new Map();
-    map.forEach((p, key) => { if (p.state !== "disconnected" && !NOT_DEVICE.test(p.name || "")) live.set(key, p); });
-    // Refuse ambiguous targets; the getters follow the same single device after its loader restart.
-    return live.size === 1 ? live : new Map();
+const isLive = p => p && p.state !== "disconnected" && !NOT_DEVICE.test(p.name || "");
+const live = map => [...map.values()].filter(isLive);
+const keyFor = (i,o) => JSON.stringify([i.id,o.id]);
+const likely = p => looksOurs(p) || /infekt|viral|hybrid/i.test((p.input.name || "")+" "+(p.output.name || ""));
+// Every plausible input/output pairing, including an explicitly selectable fallback.
+export function midiPairs(midi) {
+  const ins=live(midi.inputs), outs=live(midi.outputs), result=new Map();
+  const add=(i,o,guess=false)=>{
+    const key=keyFor(i,o);
+    if(!result.has(key)) result.set(key,{key,input:i,output:o,guess,
+      name:i.name === o.name ? (i.name || "Unnamed MIDI") : (i.name || "Unnamed input")+" / "+(o.name || "Unnamed output")});
   };
-  return {get inputs(){return ports(access.inputs)}, get outputs(){return ports(access.outputs)}};
+  for(const i of ins) for(const o of outs) if(portKey(i.name) && portKey(i.name)===portKey(o.name)) add(i,o);
+  for(const p of pairPorts(midi.inputs,midi.outputs)) if(isLive(p.input)&&isLive(p.output)&&!p.guess) add(p.input,p.output);
+  if(ins.length===1 && outs.length===1) add(ins[0],outs[0]);
+  for(const i of ins) for(const o of outs) add(i,o,true);
+  return [...result.values()].sort((a,b)=>Number(b.guess===false)-Number(a.guess===false)||Number(likely(b))-Number(likely(a)));
+}
+// Only the verified pair is exposed to the updater. Re-enumeration is unlocked
+// after confirmation, and excludes every unrelated port present at selection.
+export function scopedAccess(midi, pair) {
+  const otherIn=new Set(live(midi.inputs).filter(p=>p.id!==pair.input.id).map(p=>p.id));
+  const otherOut=new Set(live(midi.outputs).filter(p=>p.id!==pair.output.id).map(p=>p.id));
+  let restart=false;
+  function currentPair() {
+    const i=midi.inputs.get(pair.input.id), o=midi.outputs.get(pair.output.id);
+    if(isLive(i)&&isLive(o)) return {input:i,output:o};
+    if(!restart||isLive(i)||isLive(o)) return null;
+    const ins=live(midi.inputs).filter(p=>!otherIn.has(p.id)), outs=live(midi.outputs).filter(p=>!otherOut.has(p.id));
+    return ins.length===1&&outs.length===1?{input:ins[0],output:outs[0]}:null;
+  }
+  return {nexusRestricted:true,currentPair,startUpdate(){restart=true;},
+    get inputs(){const p=currentPair();return p?new Map([[p.input.id,p.input]]):new Map()},
+    get outputs(){const p=currentPair();return p?new Map([[p.output.id,p.output]]):new Map()}};
 }
 export async function identify(access) {
-  if (access.inputs.size !== 1 || access.outputs.size !== 1) throw new Error("Connect only one FM1 and disconnect other physical MIDI devices.");
+  if (access.inputs.size !== 1 || access.outputs.size !== 1) throw new Error("No single verified MIDI input/output pair. Reconnect and select the FM1 port.");
   const up = new Updater(access);
-  const dev = await up.find();
-  if (!dev) throw up.missing("No supported FM1 update identity detected. Check cable and close other MIDI applications.");
+  const dev = await up.find(null,{wide:true});
+  if (!dev) throw up.missing("No FM1 update identity from this port. Try a different MIDI port or close other MIDI applications.");
   const id = dev.id;
   dev.link.close();
-  if (!isSupportedIdentity(id)) throw new Error("Unsupported device or different update loader: " + id.text);
+  if (!isSupportedIdentity(id)) throw new Error("Unsupported firmware/device or different update loader: " + id.text + ". No write attempted.");
+  if (id.flash === 0xB36014) throw new Error("FM1 detected with newer flash B36014. This preview is not validated for that chip. No write attempted.");
   return id;
+}
+export async function discover(midi, manual="") {
+  const all=midiPairs(midi);
+  if(!all.length) throw new Error("No USB MIDI input/output pair detected. Connect the FM1 using a data cable.");
+  const chosen=manual ? all.filter(p=>p.key===manual) : all.filter(p=>!p.guess&&likely(p));
+  const candidates=chosen.length?chosen:(!manual&&all.length===1?all:[]);
+  if(!candidates.length) throw new Error("Select the FM1 MIDI port from the list and press Connect FM1.");
+  if(candidates.length>8) throw new Error("Multiple MIDI ports found. Select the FM1 MIDI port from the list.");
+  const found=[], errors=[];
+  for(const pair of candidates) {
+    const access=scopedAccess(midi,pair);
+    try {const id=await identify(access);found.push({pair,access,id});} catch(e){errors.push(e.message||String(e));}
+  }
+  if(found.length===1) return found[0];
+  if(found.length>1) throw new Error("More than one FM1 answered. Select the exact FM1 MIDI port.");
+  throw new Error(errors.find(x=>/Unsupported|newer flash/i.test(x))||errors[0]||"No FM1 answered. Select another MIDI port.");
 }
 export async function validateFirmware(raw) {
   if (raw.length !== PACKAGE.size) throw new Error("Firmware package size mismatch.");
@@ -54,21 +100,33 @@ export function verifiedResident(resident) {
 function bind() {
   const byId = id => document.getElementById(id);
   const connect = byId("fm1-connect"), install = byId("fm1-install"), backup = byId("fm1-backup");
-  const device = byId("fm1-device"), status = byId("fm1-status"), progress = byId("fm1-progress");
+  const device = byId("fm1-device"), status = byId("fm1-status"), progress = byId("fm1-progress"), port = byId("fm1-port");
   let midi = null, access = null, connected = null, busy = false, writing = false;
+  function fillPorts() {
+    const value=port.value; const pairs=midi?midiPairs(midi):[];
+    port.replaceChildren(new Option("Automatic detection",""),...pairs.map((p,i)=>new Option(p.name+(p.guess?" (manual pair)":"")+" · "+(i+1),p.key)));
+    if(pairs.some(p=>p.key===value))port.value=value;
+  }
   const say = (message, level = "") => { status.textContent = message; status.dataset.level = level; };
   const state = () => {
     connect.disabled = busy || !navigator.requestMIDIAccess || !window.isSecureContext;
     install.disabled = busy || !connected || !backup.checked;
     backup.disabled = busy;
+    port.disabled = busy || !midi;
   };
   const disconnected = () => {
-    if (busy) return; // the loader intentionally disconnects/reconnects
-    connected = null;
-    backup.checked = false;
-    device.textContent = "Device connection changed. Reconnect before installing.";
+    if (busy) return; // loader intentionally disconnects/reconnects
+    fillPorts();
+    if(connected&&!access?.currentPair()) {
+      connected = null; backup.checked = false;
+      device.textContent = "FM1 disconnected. Reconnect before installing.";
+    }
     state();
   };
+  port.addEventListener("change", () => {
+    connected=null;access=null;backup.checked=false;
+    device.textContent="Port selection changed. Press Connect FM1.";state();
+  });
   connect.addEventListener("click", async () => {
     if (busy) return;
     busy = true; connected = null; state();
@@ -77,17 +135,21 @@ function bind() {
         midi = await navigator.requestMIDIAccess({sysex:true});
         if (!midi.sysexEnabled) throw new Error("SysEx permission is required.");
         midi.onstatechange = disconnected;
-        access = singleDeviceAccess(midi);
+        fillPorts();
       }
+      fillPorts();
       say("Reading device identity…");
-      const id = await identify(access);
+      const result = await discover(midi,port.value);
+      access = result.access;
+      const id = result.id;
+      port.value=result.pair.key;
       if (id.model === "FM-1") {
         const resident = await inspectResident(access);
         if (resident?.info && (resident.info.board !== "fm1" || resident.info.flashId === "B36014"))
           throw new Error("This resident reports an unsupported board or newer flash chip. Installation blocked.");
       }
       connected = id;
-      device.textContent = "Connected · " + id.text;
+      device.textContent = "Connected · " + id.text + " · " + result.pair.name + (id.flash ? " · Flash " + id.flash.toString(16).toUpperCase().padStart(6,"0") : "");
       say("Identity checked. Confirm your full backup and supported flash chip.", "ok");
     } catch (error) {
       device.textContent = "No compatible FM1 confirmed.";
@@ -113,6 +175,7 @@ function bind() {
           const checked = await identify(access);
           if (checked.text !== id.text) throw new Error("Device changed during confirmation. No write started.");
           writing = true;
+          access.startUpdate();
           return true;
         },
         (kind, value) => {
@@ -134,7 +197,7 @@ function bind() {
     } catch(error) {
       say((writing ? "Update not fully confirmed. " : "") + (error.message || String(error)) +
         (writing ? " Check the FM1 screen and recovery guide before retrying." : ""), "error");
-    } finally { writing = false; connected = null; busy = false; backup.checked = false; state(); }
+    } finally { writing = false; connected = null; busy = false; backup.checked = false; fillPorts(); state(); }
   });
   window.addEventListener("beforeunload", event => { if (writing) {event.preventDefault(); event.returnValue = "";} });
   if (!navigator.requestMIDIAccess || !window.isSecureContext) say("Web MIDI SysEx requires secure HTTPS and desktop Chrome or Edge.", "error");

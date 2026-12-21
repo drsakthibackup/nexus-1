@@ -1,9 +1,9 @@
 The FM1 browser transport and package checking files in this directory are
-unmodified from joakimeriksson/fm1-dock at commit
+based on joakimeriksson/fm1-dock at commit
 2358f4f54eb515f7dc9096b0ee8c732c1b96ac8e:
 https://github.com/joakimeriksson/fm1-dock/tree/2358f4f54eb515f7dc9096b0ee8c732c1b96ac8e/docs
 
-GPL-3.0-only; see LICENSE. fm1ota.js is based on Felucca by
+NEXUS changes: first-NUL identity parsing with optional flash JEDEC data, recognition of Open identities for diagnostics, and scoped explicit MIDI-port probing for unusual descriptors. GPL-3.0-only; see LICENSE. fm1ota.js is based on Felucca by
 Leo Kuroshita (@kurogedelic), Hügelton Instruments. The NEXUS OS installer
 wrapper is GPL-3.0-only as well. NEXUS OS corresponding modified source and
 build recipe are included in the linked preview release archive.

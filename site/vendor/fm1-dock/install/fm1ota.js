@@ -67,12 +67,20 @@ function parseRequest(pkt) {
   return { fl: u[6], addr: (u[7] | (u[8] << 8) | (u[9] << 16) | (u[10] << 24)) >>> 0, len: u[11] | (u[12] << 8) | (u[13] << 16) };
 }
 
-function parseIdentity(pkt) {
+// NEXUS: the text ends at its first NUL; newer responses also carry a JEDEC ID.
+export function parseIdentity(pkt) {
+  if (pkt[0] !== 0xF0 || pkt[pkt.length - 1] !== 0xF7) return null;
   const d = unpack7(pkt.slice(1, -1));
   if (d.length !== 34 || d[0] !== 0 || d[1] !== 0x59 || d[2] !== 0x11) return null;
-  const txt = String.fromCharCode(...d.slice(6, 33)).replace(/\0+$/, "");
+  const body = d.slice(6, 33), nul = body.indexOf(0);
+  const txt = String.fromCharCode(...(nul < 0 ? body : body.slice(0, nul)));
+  const flash = nul >= 0 && nul < 24 ? (d[30] << 16 | d[31] << 8 | d[32]) >>> 0 : 0;
+  // Identify Open firmware for a useful diagnostic, but do not authorize its different updater.
+  if (/^FM1_(OFFICIAL_OPEN|COMMUNITY_\d+)$/.test(txt) || /^FM-1_80000\d\d$/.test(txt))
+    return { text: txt, model: "FM1 Open", version: 0, flash };
+  if (/^ota-FM1C_[0-9a-f]+$/i.test(txt)) return { text: txt, model: "ota-FM1 Open", version: 0, flash };
   const m = /^([^_]+)_(\d+)$/.exec(txt);
-  return m ? { text: txt, model: m[1], version: parseInt(m[2], 10) } : null;
+  return m ? { text: txt, model: m[1], version: parseInt(m[2], 10), flash } : null;
 }
 
 // one MIDI in/out pair with a SysEx queue
@@ -131,7 +139,11 @@ export class Updater {
   async find(filter, { wide = false } = {}) {
     this.busy = new Set();
     const pairs = pairPorts(this.access.inputs, this.access.outputs);
-    for (const p of pairs.filter((x) => !x.guess && looksOurs(x))) {
+    // NEXUS supplies a physically scoped input/output pair after explicit selection.
+    // Probe that pair even if its OS descriptor has an unfamiliar name.
+    wide = wide || this.access.nexusRestricted === true;
+    for (const p of pairs.filter((x) => !x.guess && (looksOurs(x) ||
+      (wide && !NOT_DEVICE.test(x.input.name || "") && !NOT_DEVICE.test(x.output.name || ""))))) {
       const dev = await this.ask(p.input, p.output, filter);
       if (dev) return dev;
     }
