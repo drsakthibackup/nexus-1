@@ -177,7 +177,7 @@ void drawHub(){
   label("Size: "+String(f.bytes)+" bytes",16,164,1,WHITE);
   label("CRC32: "+String(selectedInspection.crc32,HEX),16,184,1,MUTED);
   label("SD checked: "+String(selectedInspection.status==nexus::install::Status::ReadyForProtocol?"YES":"NO"),16,204,1,MUTED);
-  label(nexus::usb::bootloaderConnected()?"BOOTLOADER DETECTED":"FM1 transfer: NOT VERIFIED",16,224,1,nexus::usb::bootloaderConnected()?GREEN:AMBER);
+  label(nexus::usb::bootloaderStorageInterfaceFound()?"FM1 MSC INTERFACE FOUND":(nexus::usb::bootloaderConnected()?"BOOTLOADER FOUND":"FM1 transfer: NOT VERIFIED"),16,224,1,nexus::usb::bootloaderConnected()?GREEN:AMBER);
   label("BACK",18,261,1,ACCENT,BG);
   return;
  }
