@@ -1309,9 +1309,16 @@ void onTap(int x,int y){
    if(!selectedSdFirmwarePath.length()){
     const bool queued=!firmwareHub.busy()&&firmwareHub.download(selectedHubEntry);
     Serial.printf("[NEXUS][FM1] INSTALL staging: save package to SD %s\\n",queued?"queued":"unavailable");
-   }else{
-    Serial.printf("[NEXUS][FM1] INSTALL staged from SD: %s (%lu bytes); stock USB bootloader writer unavailable\\n",
+   }else if(nexus::usb::state()==nexus::usb::State::Fm1RomFound){
+    Serial.printf("[NEXUS][FM1] INSTALL source ready: %s (%lu bytes); FM1 ROM transport ready\\n",
       selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize));
+   }else if(!nexus::usb::fm1Connected()){
+    Serial.println("[NEXUS][FM1] INSTALL waiting: connect one FM1 in MIDI mode");
+   }else{
+    const bool requested=nexus::usb::requestFm1Bootloader();
+    Serial.printf("[NEXUS][FM1] INSTALL source: %s (%lu bytes); enter ROM %s\\n",
+      selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize),
+      requested?"requested":"refused");
    }
    drawPage();return;
   }
