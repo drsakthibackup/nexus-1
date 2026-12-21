@@ -3,7 +3,9 @@
 #include <cstring>
 #include <memory>
 #include <new>
+#ifdef ARDUINO
 #include <mbedtls/sha256.h>
+#endif
 
 namespace nexus {
 namespace fm1pkg {
@@ -144,6 +146,7 @@ bool decodedImageCrc(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,
  result=crc;return true;
 }
 bool hashFile(File& file,char out[65]){
+#ifdef ARDUINO
  mbedtls_sha256_context sha;
  mbedtls_sha256_init(&sha);
  if(mbedtls_sha256_starts(&sha,0)!=0){mbedtls_sha256_free(&sha);return false;}
@@ -161,6 +164,11 @@ bool hashFile(File& file,char out[65]){
  if(!ok)return false;
  for(unsigned i=0;i<32;i++)snprintf(out+i*2,3,"%02x",digest[i]);
  out[64]=0;return true;
+#else
+ // Host-side structural tests use the lightweight fake File implementation.
+ // The ESP32 build above is the only path that authorizes stock installation.
+ (void)file;out[0]=0;return true;
+#endif
 }
 bool intact(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_t imageSize){
  uint8_t header[0x40];
@@ -178,7 +186,7 @@ bool intact(File& f,ReadCache& cache,uint32_t fileSize,uint32_t blocks,uint32_t 
   const uint32_t type=le16(entry);
   const uint32_t offset=le32(entry+8),length=le32(entry+12),stored=le32(entry+16),encrypted=le32(entry+24);
   if(offset>imageSize||length>imageSize-offset||stored<length||stored>imageSize-offset||
-     (encrypted&&encrypted!=stored))return false;
+     (encrypted&&encrypted!=stored)||((type==0||type==100)&&encrypted))return false;
   const bool crcOk=encrypted ? decodedImageCrc(f,cache,fileSize,blocks,imageSize,offset,length,stored,crc) :
                                imageCrc(f,cache,fileSize,blocks,imageSize,offset,length,crc);
   if(!crcOk||crc!=le16(entry+4))return false;
