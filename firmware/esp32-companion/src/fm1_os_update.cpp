@@ -346,10 +346,17 @@ void poll() {
   } else {
     if (elapsed>12000u) { stop("FM1 ID TIMEOUT"); return; }
     // Give the returning FM1 its full two-second logo before the ID request.
-    const uint32_t settle=state==Step::FindApp ? 2400u : state==Step::FindLoader ? 450u : 40u;
+    // The first TinyUSB write can still be busy immediately after enumeration;
+    // treat that as a retryable condition instead of aborting the update check.
+    const uint32_t settle=state==Step::Identify ? 250u :
+                          state==Step::FindApp ? 2400u :
+                          state==Step::FindLoader ? 450u : 40u;
     if ((!queries && elapsed>=settle) || (queries && millis()-lastQuery>=1200u && queries<5)) {
-      if (!send(wire::kQuery,sizeof(wire::kQuery))) { stop("ID REQUEST FAILED"); return; }
-      lastQuery=millis(); ++queries;
+      lastQuery=millis();
+      ++queries;
+      if (!send(wire::kQuery,sizeof(wire::kQuery)) && queries>=5) {
+        stop("ID REQUEST FAILED"); return;
+      }
     }
   }
   for (unsigned i=0;i<64;++i) {
@@ -371,3 +378,4 @@ void poll() {
   }
 }
 } // namespace nexus::fm1os
+
