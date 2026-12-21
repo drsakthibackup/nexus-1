@@ -156,6 +156,13 @@ jobs:
       - name: Install PlatformIO and esptool
         run: |
           pip install platformio esptool
+      - name: Prepare FM1 ROM USB transport
+        working-directory: firmware/esp32-companion
+        run: |
+          set -euo pipefail
+          pio pkg install -e es3c28p
+          python patch_tinyusb_fm1_rom.py .pio/libdeps/es3c28p
+          grep -R -q "NEXUS_FM1_ROM_EARLY_MOUNT" .pio/libdeps/es3c28p/*/src/class/msc/msc_host.c
       - name: Build ES3C28P
         working-directory: firmware/esp32-companion
         run: pio run -e es3c28p
