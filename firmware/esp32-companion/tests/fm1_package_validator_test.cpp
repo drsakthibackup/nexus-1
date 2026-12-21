@@ -41,6 +41,7 @@ std::vector<uint8_t> makePackage(bool outOfBounds=false) {
   put16(entry+4, crc16(logical.data()+0x100, 16));
   put32(entry+8, outOfBounds ? 0xFFFFFFF0UL : 0x100);
   put32(entry+12, 16);
+  put32(entry+16, 16);
   crypt(entry, 0x50);
 
   uint8_t* header=logical.data();
