@@ -1304,7 +1304,15 @@ void onTap(int x,int y){
  }
  if(page==Page::HubDetail){
   if(y>=52&&y<86&&x>=170){
-   Serial.println("[NEXUS][FM1] INSTALL requested: stock bootloader writer not implemented");
+   // A Hub package must first be saved to SD: flashing cannot stream
+   // directly from the online catalogue. Never claim a flash succeeded.
+   if(!selectedSdFirmwarePath.length()){
+    const bool queued=!firmwareHub.busy()&&firmwareHub.download(selectedHubEntry);
+    Serial.printf("[NEXUS][FM1] INSTALL staging: save package to SD %s\\n",queued?"queued":"unavailable");
+   }else{
+    Serial.printf("[NEXUS][FM1] INSTALL staged from SD: %s (%lu bytes); stock USB bootloader writer unavailable\\n",
+      selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize));
+   }
    drawPage();return;
   }
   // Use a generous hit box: the FT6336 reports a few pixels of variation
