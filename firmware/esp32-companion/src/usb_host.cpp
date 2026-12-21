@@ -74,7 +74,9 @@ void productStringDone(tuh_xfer_t* transfer) {
     if (!out) strlcpy(name, "USB MIDI", sizeof(name));
   }
   fm1Present[index] = containsFm1(name);
-  setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
+  // A late MIDI product-string callback must never hide a detected FM1 bootloader.
+  if (bootloaderAddress) setState(State::BootloaderFound, "FM1 BOOTLOADER");
+  else setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
 }
 
 void restoreUsbPhy() {
@@ -158,11 +160,11 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
   if (index >= CFG_TUH_MIDI) return;
   midiPresent[index] = true;
   fm1Present[index] = false;
-  setState(State::MidiFound, "USB MIDI");
+  updateMidiState();
   memset(productStrings[index], 0, sizeof(productStrings[index]));
   if (!tuh_descriptor_get_product_string(deviceAddress, 0x0409, productStrings[index],
       sizeof(productStrings[index]), productStringDone, index))
-    setState(State::MidiFound, "USB MIDI");
+    updateMidiState();
 }
 
 void onMidiUnmount(uint8_t index) {
