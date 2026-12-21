@@ -1,50 +1,73 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#101714">
-  <title>NEXUS-1 Firmware Installer</title>
-  <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
-  <style>
-    :root { color-scheme: dark; font-family: Inter, ui-sans-serif, system-ui, sans-serif; background:#101714; color:#f4f7f4; }
-    * { box-sizing:border-box; }
-    body { margin:0; min-height:100vh; display:grid; place-items:center; padding:24px; background:radial-gradient(ellipse at 50% 0%,#24392f 0%,#101714 62%); }
-    main { width:min(100%,620px); border:1px solid #35483d; border-radius:24px; padding:clamp(24px,5vw,42px); background:#17211b; box-shadow:0 24px 80px #0008; }
-    .eyebrow { color:#a8c4ae; letter-spacing:.2em; font-size:.72rem; font-weight:700; }
-    h1 { font-size:clamp(2.4rem,8vw,4rem); letter-spacing:-.06em; margin:12px 0 4px; }
-    .sub { color:#b7c5ba; line-height:1.6; }
-    .panel { background:#101914; border:1px solid #35483d; border-radius:16px; padding:20px; margin:26px 0; }
-    h2 { font-size:1.05rem; margin:0 0 12px; }
-    ul { color:#c6d1c8; line-height:1.8; padding-left:20px; margin:0; }
-    esp-web-install-button { display:block; margin-top:20px; --esp-tools-button-color:#b8f36b; --esp-tools-button-text-color:#14200e; --esp-tools-button-border-radius:12px; }
-    esp-web-install-button button { width:100%; min-height:54px; border:0; border-radius:12px; padding:14px 20px; font-size:1rem; font-weight:800; cursor:pointer; background:#b8f36b; color:#14200e; }
-    .warning { color:#f1d59b; font-size:.9rem; line-height:1.6; }
-    footer { color:#829388; font-size:.78rem; margin-top:26px; }
-    a { color:#b8f36b; }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0a1021">
+<title>NEXUS Firmware Installer</title>
+<link rel="stylesheet" href="./installer.css?v=connection2">
+<script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<script type="module" src="./fm1-installer.js?v=connection2"></script>
 </head>
 <body>
 <main>
-  <div class="eyebrow">UNIVERSAL SYNTH PLATFORM</div>
-  <h1>NEXUS-1</h1>
-  <p class="sub">ESP32-S3 companion · Browser firmware installer</p>
-  <section class="panel">
-    <h2>Install hardware-test firmware</h2>
-    <ul>
-      <li>Connect the ESP32-S3 board with a data-capable USB cable.</li>
-      <li>Use a supported browser and choose the board's serial port.</li>
-      <li>Keep the board connected until flashing and verification finish.</li>
-    </ul>
-    <esp-web-install-button manifest="./manifest-es3c28p.json?v=0.3.4">
-      <button slot="activate">Connect &amp; Install NEXUS-1</button>
-      <p slot="unsupported">Web Serial is not available in this browser. Try a supported desktop browser or Chrome on Android with USB OTG.</p>
-      <p slot="not-allowed">This installer needs a secure HTTPS connection.</p>
-    </esp-web-install-button>
-  </section>
-  <p class="warning"><strong>Important:</strong> This build is only for the DIYMORE / LCDWIKI ES3C28P 2.8-inch board. It will replace the existing firmware, including FM1 Buddy. Do not use it on the 7-inch display board.</p>
-  <p class="sub">This is an early hardware diagnostic build: display, touch, navigation, XY touch test and SD diagnostics. USB-MIDI host, engine deployment and live MIDI features are not included yet.</p>
-  <footer>NEXUS-1 · Experimental hardware test · Installer release 0.3.4 · Check your exact board before installing.</footer>
+  <header>
+    <div class="wordmark">NEXUS<span>.</span></div>
+    <h1>Firmware installer</h1>
+    <p class="lead">Install the resident OS on your M-VAVE FM1, or the NEXUS-1 companion on your ESP32-S3.</p>
+    <div class="connection">Desktop Chrome or Edge · USB data cable · Connect only the device you are installing</div>
+  </header>
+  <div class="devices">
+    <section class="device os" aria-labelledby="os-heading">
+      <div class="card-top"><span class="target">M-VAVE FM1</span><span class="pill preview">Development preview</span></div>
+      <div class="boot"><img src="./firmware/fm1-splash.png" alt="NEXUS OS blue and purple startup logo" width="224" height="84"></div>
+      <h2 id="os-heading">NEXUS OS</h2>
+      <p class="version">0.2 · NEXUS OS FM1 Update</p>
+      <p>One resident host, a HOME synth selector, extended startup logo, and control from the NEXUS-1 companion. Includes SINE, KEYS and the current resident synth set.</p>
+      <aside>FM1 only. Not SMK-37. This preview has passed automated build checks, not physical testing. Existing full firmware images are not yet instant-swappable.</aside>
+      <div class="panel">
+        <button type="button" id="fm1-connect" class="secondary">Connect FM1</button>
+        <label for="fm1-port" class="port-label">MIDI port</label>
+        <select id="fm1-port" disabled><option value="">Automatic detection</option></select>
+        <p id="fm1-device" class="status" role="status" aria-live="polite">No FM1 connected</p>
+        <label class="check"><input type="checkbox" id="fm1-backup"> <span>I have saved a full backup with <a href="https://jvitkauskas.github.io/m-apps/flasher/" target="_blank" rel="noopener">M-Flasher</a> and verified an original supported FM1 flash chip (not the newer B36014).</span></label>
+        <button type="button" id="fm1-install" disabled>Install NEXUS OS</button>
+        <progress id="fm1-progress" max="4" hidden aria-label="NEXUS OS installation stage"></progress>
+        <p id="fm1-status" class="status" role="status" aria-live="polite">Connect to check device compatibility. No writes until you confirm.</p>
+      </div>
+      <div class="links"><a href="./firmware/nexus-os-fm1-NX02-P4.fwsc" download>Download NEXUS OS 0.2 .fwsc</a><a href="https://github.com/drsakthibackup/nexus-1/releases/tag/nexus-os-fm1-preview-2">Source &amp; build files</a></div>
+    </section>
+    <section class="device companion" aria-labelledby="esp-heading">
+      <div class="card-top"><span class="target">ESP32-S3</span><span class="pill">OTA enabled</span></div>
+      <div class="board-art" aria-hidden="true"><div class="board-screen"><span>NEXUS-1</span><i></i><i></i><i></i></div><div class="board-port"></div></div>
+      <h2 id="esp-heading">NEXUS-1</h2>
+      <p class="version">ES3C28P · 2.8-inch · 16 MB</p>
+      <p>Install the OTA-enabled companion with Firmware Hub, SD library, touchscreen controls and the NEXUS OS resident synth browser. Existing NEXUS-1 users can update in Settings → Firmware Update.</p>
+      <aside>Only for the DIYMORE / LCDWIKI ES3C28P board. Not the 7-inch board. A USB install can replace or erase existing firmware and settings.</aside>
+      <div class="panel">
+        <p class="label">Current OTA channel · Build __BUILD_NUMBER__</p>
+        <esp-web-install-button manifest="./manifest-es3c28p.json?v=build__BUILD_NUMBER__">
+          <button slot="activate">Connect &amp; install NEXUS-1</button>
+          <p class="status" slot="unsupported">Web Serial unavailable. Use desktop Chrome or Edge.</p>
+          <p class="status" slot="not-allowed">A secure HTTPS connection is required.</p>
+        </esp-web-install-button>
+        <details>
+          <summary>Previous companion preview · Build 521</summary>
+          <p>Older experimental build retained for comparison. The current OTA channel includes resident FM1 discovery and two-way installed synth selection.</p>
+          <esp-web-install-button manifest="./manifest-es3c28p-preview521.json">
+            <button slot="activate">Install companion preview #521</button>
+            <p class="status" slot="unsupported">Web Serial unavailable. Use desktop Chrome or Edge.</p>
+            <p class="status" slot="not-allowed">A secure HTTPS connection is required.</p>
+          </esp-web-install-button>
+        </details>
+      </div>
+      <div class="links"><a href="./firmware/nexus1-es3c28p-merged.bin" download>Download current image</a><a href="./firmware/nexus1-es3c28p-preview521-merged.bin" download>Download preview #521</a></div>
+    </section>
+  </div>
+  <section class="recovery"><h2>Before you install</h2><p>Back up your devices, confirm the exact model, and close any other MIDI or serial applications. Keep USB connected while writing. For FM1 recovery and returning to official firmware, see <a href="https://thefirmwarehub.com/kb/">the Firmware Hub guide</a> and <a href="https://jvitkauskas.github.io/m-apps/flasher/guide/">M-Flasher recovery instructions</a>.</p></section>
+  <footer>NEXUS OS is based on <a href="https://github.com/joakimeriksson/fm1-dock">fm1-dock</a> and Felucca. <a href="./vendor/fm1-dock/LICENSE">GPL-3.0-only license</a> · <a href="./vendor/fm1-dock/NOTICE.txt">Installer credits</a> · Independent project, not affiliated with M-VAVE.</footer>
 </main>
+<noscript>Enable JavaScript to use either installer.</noscript>
 </body>
 </html>
+

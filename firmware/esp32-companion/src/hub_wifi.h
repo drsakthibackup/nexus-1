@@ -35,6 +35,8 @@ class WifiService {
   String pendingPassword_;
   uint32_t lastStateCheck_ = 0;
   uint32_t connectStartedAt_ = 0;
+  uint32_t retryAt_ = 0;
+  uint32_t retryDelayMs_ = 3000;
   bool started_ = false;
   uint16_t disconnectReason_ = 0;
   uint16_t failureStationEvent_ = 0;

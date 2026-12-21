@@ -6,26 +6,144 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "pages"
+  group: "nexus1-${{ github.ref }}"
   cancel-in-progress: true
 
 on:
   push:
     paths:
       - "firmware/esp32-companion/**"
+      - "shared/protocol/**"
       - "site/**"
+      - "scripts/prepare-nexus-installer.sh"
+      - "scripts/preserve-build526-recovery.sh"
+      - "assets/nexus-os/modules/**"
+      - "scripts/prepare-connection-fix-pages.sh"
+      - "tests/nexus-installer.test.mjs"
       - ".github/workflows/nexus1-es3c28p.yml"
   pull_request:
     paths:
       - "firmware/esp32-companion/**"
+      - "shared/protocol/**"
       - ".github/workflows/nexus1-es3c28p.yml"
   workflow_dispatch:
 
 jobs:
+  deploy-connection-fix:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/firmware-hub-build61' && contains(github.event.head_commit.message, '[connection-fix]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify and update installer only, preserve OTA Build 522
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-connection-fix-pages.sh publish-site
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: publish-site
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Deploy repaired installer website
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+  preview-assets:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61' && !contains(github.event.head_commit.message, '[connection-fix]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preserve hardware-confirmed Build 526 recovery archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/preserve-build526-recovery.sh
+      - name: Prepare verified FM1 and companion previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-nexus-installer.sh preview-site
+      - name: Add NEXUS OS FM1 0.2 update channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p preview-site/firmware
+          gh api repos/${GITHUB_REPOSITORY}/actions/artifacts/17409991520/zip > /tmp/nexus-os-fm1-build.zip
+          unzip -p /tmp/nexus-os-fm1-build.zip nexus-os-fm1-preview.fwsc > preview-site/firmware/nexus-os-fm1-NX02-P4.fwsc
+          test "$(wc -c < preview-site/firmware/nexus-os-fm1-NX02-P4.fwsc)" = 611118
+          python - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          p=Path("preview-site/firmware/nexus-os-fm1-NX02-P4.fwsc")
+          manifest={
+              "channel":"nexus-os-fm1",
+              "product":"FM-1_921",
+              "loader":"ota-FM-1_900",
+              "abi":2,
+              "minor":2,
+              "build":4,
+              "size":p.stat().st_size,
+              "sha256":hashlib.sha256(p.read_bytes()).hexdigest(),
+              "file":p.name,
+              "notes":"NEXUS OS 0.2 with the extended startup logo. FM-1 only."
+          }
+          Path("preview-site/nexus-os-fm1.json").write_text(json.dumps(manifest,indent=2)+"\n")
+          print(json.dumps(manifest,indent=2))
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test FM1 installer package and device guards
+        run: node --test tests/nexus-installer.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-preview-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: preview-site/
+          if-no-files-found: error
+          retention-days: 7
   build-es3c28p:
+    needs: preview-assets
+    if: ${{ !cancelled() && !(github.event_name == 'push' && contains(github.event.head_commit.message, '[connection-fix]')) && (needs.preview-assets.result == 'success' || needs.preview-assets.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Run FM1 Dock SysEx codec tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ishared/protocol shared/protocol/tests/fm1dock_sysex_test.cpp -o /tmp/nexus1-protocol-test
+          /tmp/nexus1-protocol-test
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/tests/fm1_os_protocol_test.cpp -o /tmp/nexus1-fm1-os-protocol-test
+          /tmp/nexus1-fm1-os-protocol-test
+      - name: Run NEXUS OS resident session tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -pthread -Ifirmware/esp32-companion/tests/session_fakes -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/src/fm1dock_session.cpp firmware/esp32-companion/src/nexus_trial_asset.cpp firmware/esp32-companion/tests/fm1dock_session_test.cpp -o /tmp/nexus-fm1-session-test
+          /tmp/nexus-fm1-session-test
+      - name: Test SD module staging recovery
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/src firmware/esp32-companion/src/nexus_trial_asset.cpp firmware/esp32-companion/tests/nexus_trial_sd_test.cpp -o /tmp/nexus-trial-sd-test
+          /tmp/nexus-trial-sd-test
+      - name: Verify pinned resident module fixture
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, re
+          asset=pathlib.Path("assets/nexus-os/modules/ensemble.dock").read_bytes()
+          assert hashlib.sha256(asset).hexdigest()=="42f8fcab6c0a5cbba45707c5186b0efcf42419985ec99dc98ddd623247d5b7e5"
+          source=pathlib.Path("firmware/esp32-companion/src/nexus_trial_asset.cpp").read_text()
+          assert bytes(int(x,16) for x in re.findall(r"0x([0-9a-f]{2})", source))==asset
+          PY
+      - name: Run FM1 package validator fixture tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/tests/fakes -Ifirmware/esp32-companion/src firmware/esp32-companion/src/fm1_package_validator.cpp firmware/esp32-companion/tests/fm1_package_validator_test.cpp -o /tmp/nexus1-fm1-package-test
+          /tmp/nexus1-fm1-package-test
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
@@ -41,22 +159,86 @@ jobs:
       - name: Build ES3C28P
         working-directory: firmware/esp32-companion
         run: pio run -e es3c28p
+      - name: Verify bootloader rollback and OTA startup confirmation
+        working-directory: firmware/esp32-companion
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f sdkconfig.rollback
+          grep -qx 'CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y' sdkconfig.rollback
+          python - <<'PY'
+          from pathlib import Path
+          candidates = []
+          for path in Path(".").rglob("*"):
+              if path.is_file() and path.name in {"sdkconfig", "sdkconfig.es3c28p"} and ".git" not in path.parts:
+                  try:
+                      if "CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y" in path.read_text(errors="ignore").splitlines():
+                          candidates.append(path)
+                  except OSError:
+                      pass
+          if not candidates:
+              raise SystemExit("Generated SDK config does not contain bootloader rollback enable")
+          for path in candidates:
+              print(f"Verified rollback enabled: {path}")
+          PY
+          grep -q 'esp_ota_mark_app_valid_cancel_rollback' src/main.cpp
+          grep -q 'ESP_OTA_IMG_PENDING_VERIFY' src/main.cpp
+          echo "Rollback configuration and application confirmation source checks passed."
+          echo "Bootloader artifact:"
+          test -s .pio/build/es3c28p/bootloader.bin
       - name: Assemble complete flash package
         shell: bash
         run: |
           set -euo pipefail
           BUILD="firmware/esp32-companion/.pio/build/es3c28p"
           OUT="nexus1-es3c28p-hardware-test"
+          SOURCE_COMMIT="${{ github.event.pull_request.head.sha || github.sha }}"
           mkdir -p "$OUT"
           cp "$BUILD/bootloader.bin" "$OUT/"
           cp "$BUILD/partitions.bin" "$OUT/"
           cp "$BUILD/firmware.bin" "$OUT/"
+          cp "$BUILD/firmware.bin" "$OUT/nexus1-es3c28p-ota.bin"
           cp "$BUILD/firmware.elf" "$OUT/"
           cp "$BUILD/firmware.factory.bin" "$OUT/nexus1-es3c28p-merged.bin"
           mkdir -p site/firmware
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-0.3.4-merged.bin
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-build27.bin
           cp "$BUILD/firmware.factory.bin" site/firmware/nexus1-es3c28p-merged.bin
+          cp "$BUILD/firmware.bin" site/firmware/nexus1-es3c28p-ota.bin
+          python - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          image = Path("site/firmware/nexus1-es3c28p-ota.bin")
+          data = image.read_bytes()
+          manifest = {
+              "board": "es3c28p",
+              "version": "0.3.5",
+              "build": int(os.environ["GITHUB_RUN_NUMBER"]),
+              "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
+              "size": len(data),
+              "sha256": hashlib.sha256(data).hexdigest(),
+              "notes": "NEXUS OS SD module staging recovery: recover ENSEMBLE without removing the card, verify SD bytes, then RAM rehearsal and separate confirmed install."
+          }
+          payload = json.dumps(manifest, indent=2) + "\n"
+          Path("site/ota-es3c28p.json").write_text(payload)
+          Path("nexus1-es3c28p-hardware-test/OTA-MANIFEST.json").write_text(payload)
+          installer_manifest = {
+              "$schema": "https://esphome.github.io/esp-web-tools/manifest.schema.json",
+              "name": "NEXUS-1 ES3C28P Hardware Test",
+              "version": "0.3.5",
+              "new_install_prompt_erase": True,
+              "builds": [{
+                  "chipFamily": "ESP32-S3",
+                  "parts": [{
+                      "path": "firmware/nexus1-es3c28p-merged.bin",
+                      "offset": 0
+                  }]
+              }]
+          }
+          Path("site/manifest-es3c28p.json").write_text(
+              json.dumps(installer_manifest, indent=2) + "\n"
+          )
+          PY
           cat > "$OUT/FLASH-INSTRUCTIONS.txt" <<'EOF'
           NEXUS-1 ES3C28P hardware-test build
 
@@ -73,19 +255,31 @@ jobs:
           - partitions.bin at 0x8000
           - firmware.bin at 0x10000
 
+          This is the one-time migration image. It installs dual-slot OTA partitions and the Firmware Update screen.
+          After this USB installation, compatible NEXUS-1 releases can be checked and installed from Settings > Firmware Update over Wi-Fi.
           First flash may erase existing FM1 Buddy firmware. Keep a known-good FM1 Buddy recovery image available.
           After flashing, open serial monitor at 115200 baud.
-          USB host detection is enabled: NEXUS-1 hands the ESP32-S3 USB PHY to TinyUSB host mode after startup and scans for USB-MIDI devices. The screen reports generic MIDI/FM1 detection when a matching product descriptor is available. This is detection-only: no MIDI/SysEx commands, firmware transfer, or engine deployment are performed. USB CDC serial may stop when host mode starts; use the on-screen status indicators.
+          USB host mode is enabled. NEXUS-1 scans for USB-MIDI devices and identifies FM1 devices from their product descriptor.
+          For a matching FM1 device running compatible resident firmware, NEXUS-1 performs HELLO/INFO/LIST discovery and enables installed synth selection in NEXUS OS. It reconciles changes from the actual device.
+          The SD MODULES screen permits only the pinned ENSEMBLE module from the matching GPL source. A RAM rehearsal (BEGIN/DATA/ABORT) must succeed before a separate confirmed install (BEGIN/DATA/COMMIT). Do not disconnect during the module-area flash write. Full firmware installation, module deletion, bank writes, firmware backup/restore and RAM-menu loading are not implemented. The Hub's package download only saves a size- and SHA-256-verified .fwsc file to SD; it does not install it.
+          The Firmware Hub refreshes and caches the HTTPS catalogue, lists local .fwsc packages, and supports a separate verified package download to /fm1/. Downloads are checked for HTTPS URL, safe .fwsc filename, catalogue size, exact byte count, and SHA-256 before promotion from a .part file. Downloading does not install or flash the FM1.
+          USB CDC serial may stop when host mode starts; use the on-screen status indicators.
           EOF
           cat > "$OUT/BUILD-MANIFEST.txt" <<EOF
           Target: DIYMORE / LCDWIKI ES3C28P
           PlatformIO environment: es3c28p
           Framework: Arduino ESP32
           Flash: 16MB
-          Build commit: ${GITHUB_SHA}
-          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB host MIDI-device enumeration and FM1 product-name detection
-          Not implemented: MIDI/SysEx control, firmware transfer/deployment, live MIDI monitor/transmit
+          CI build commit (GITHUB_SHA): ${GITHUB_SHA}
+          Source commit: ${SOURCE_COMMIT}
+          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, resident HELLO/INFO/LIST, installed synth selection, pinned ENSEMBLE SD module trial
+          Firmware Hub scope: HTTPS catalogue refresh/cache, local .fwsc indexing, and verified package download to SD; no FM1 installation/flash
+          NEXUS-1 updater: dual-slot ESP32 OTA, HTTPS manifest/image, SHA-256 verification; physical OTA test NOT PERFORMED by CI
+          Not implemented: full firmware installation/backup/restore, arbitrary module deployment or deletion, bank writes or RAM-menu loading. Physical ENSEMBLE deployment remains untested.
+          Protocol compatibility: NEXUS OS resident selection requires compatible resident firmware on the FM1. The module trial requires the exact NEXUS OS 0.1 FM1 SINE+KEYS baseline and sufficient contiguous module space.
           USB host hardware validation: NOT PERFORMED by CI
+          FM1 HELLO hardware validation: NOT PERFORMED by CI
+          Firmware Hub SD/HTTPS hardware validation: NOT PERFORMED by CI
           Physical hardware validation: NOT PERFORMED by CI
           EOF
           cd "$OUT"
@@ -96,16 +290,40 @@ jobs:
           path: nexus1-es3c28p-hardware-test.zip
           if-no-files-found: error
 
+      - name: Include pinned NEXUS OS and companion previews
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-preview-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: site
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+        with:
+          node-version: '22'
+      - name: Verify unified installer files
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+        run: |
+          test -s site/firmware/nexus-os-fm1-NX02-P4.fwsc
+          test -s site/firmware/nexus1-es3c28p-preview521-merged.bin
+          test -s site/firmware/fm1-splash.png
+          test -s site/manifest-es3c28p-preview521.json
+          test -s site/ota-es3c28p.json
+          NEXUS_PACKAGE_PATH=site/firmware/nexus-os-fm1-NX02-P4.fwsc node --test tests/nexus-installer.test.mjs
+      - name: Stamp installer with the deployed build number
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
+        run: sed -i "s/__BUILD_NUMBER__/${GITHUB_RUN_NUMBER}/g" site/index.html
+
       - name: Upload GitHub Pages site
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
           # Unique per attempt: reruns cannot leave multiple "github-pages" artifacts.
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Deploy installer website
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
         id: deployment
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+

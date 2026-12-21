@@ -9,6 +9,8 @@
 #include <tusb.h>
 #include <ctype.h>
 #include <string.h>
+#include "fm1dock_session.h"
+#include "fm1_os_update.h"
 
 #ifndef BOARD_TUH_RHPORT
 #define BOARD_TUH_RHPORT 0
@@ -20,11 +22,20 @@
 namespace nexus::usb {
 namespace {
 constexpr uint32_t HOST_START_DELAY_MS = 1800;
+static volatile bool hostRequested = false;
 static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
 static volatile bool midiPresent[CFG_TUH_MIDI] = {};
 static volatile bool fm1Present[CFG_TUH_MIDI] = {};
+static bool updateLoader[CFG_TUH_MIDI]{};
+static_assert(CFG_TUH_MIDI==4,"Keep updater endpoint tracking aligned with TinyUSB");
+static volatile bool massStoragePresent = false;
+static volatile bool fm1RomPresent = false;
 static char currentName[48] = "";
+static volatile uint16_t currentVid = 0;
+static volatile uint16_t currentPid = 0;
+static volatile uint32_t midiRxEvents = 0;
+static char midiLast[16] = "—";
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
 alignas(4) static uint16_t productStrings[CFG_TUH_MIDI][32] = {};
 
@@ -40,7 +51,8 @@ bool containsFm1(const char* value) {
   char lower[48];
   strlcpy(lower, value ? value : "", sizeof(lower));
   for (char* p = lower; *p; ++p) *p = (char)tolower((unsigned char)*p);
-  return strstr(lower, "fm-1") || strstr(lower, "fm1") || strstr(lower, "m-vave");
+  return strstr(lower, "fm-1") || strstr(lower, "fm1") || strstr(lower, "m-vave") ||
+         strstr(lower, "felucca") || strstr(lower, "harbor");
 }
 
 void updateMidiState() {
@@ -49,8 +61,10 @@ void updateMidiState() {
     anyMidi = anyMidi || midiPresent[i];
     anyFm1 = anyFm1 || fm1Present[i];
   }
-  if (anyFm1) setState(State::Fm1Found);
+  if (fm1RomPresent) setState(State::Fm1RomFound, "FM1 ROM BOOTLOADER");
+  else if (anyFm1) setState(State::Fm1Found);
   else if (anyMidi) setState(State::MidiFound);
+  else if (massStoragePresent) setState(State::MassStorageFound, "USB MASS STORAGE");
   else if (hostStarted) setState(State::HostReady);
 }
 
@@ -71,6 +85,13 @@ void productStringDone(tuh_xfer_t* transfer) {
   }
   fm1Present[index] = containsFm1(name);
   setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
+  if (fm1Present[index] && !updateLoader[index]) {
+    // Start the read-only fm1-dock HELLO/INFO handshake only after the
+    // product descriptor matches. This does not authorize any write command.
+    // The FM1 skips its splash on incoming traffic. Only the initial
+    // unsolicited probe waits. Manual refresh and synth selection stay fast.
+    nexus::dock::begin(index,2200);
+  }
 }
 
 void restoreUsbPhy() {
@@ -100,16 +121,31 @@ void hostTask(void*) {
   }
   hostStarted = true;
   setState(State::HostReady);
-  for (;;) tuh_task_ext(1, false);
+  for (;;) { tuh_task_ext(1, false); }
 }
 } // namespace
 
-void begin() { setState(State::Waiting); }
+void begin() {
+  hostRequested = true;
+  hostStarted = false;
+  setState(State::Waiting);
+}
+
+bool requestHost() {
+  if (hostStarted || currentState == State::Starting || currentState == State::Error) return false;
+  hostRequested = true;
+  return true;
+}
 
 void poll() {
-  if (hostStarted || currentState == State::Error || millis() < HOST_START_DELAY_MS) return;
+  // The resident-host session is independent of USB-host startup; it is idle
+  // until productStringDone identifies a compatible FM1 MIDI device.
+  if (!nexus::fm1os::ownsMidi()) nexus::dock::poll();
+  nexus::fm1os::poll();
+  if (!hostRequested || hostStarted || currentState == State::Error ||
+      millis() < HOST_START_DELAY_MS) return;
   setState(State::Starting);
-  // The S3 USB controller is shared with native USB CDC. FM1 Buddy releases CDC before host mode.
+  // USB CDC remains available for browser flashing until the user explicitly starts host mode.
   Serial.end();
   esp_register_shutdown_handler(restoreUsbPhy);
   if (xTaskCreatePinnedToCore(hostTask, "nexus-usb-host", 8192, nullptr, 5, nullptr, 1) != pdPASS)
@@ -118,8 +154,14 @@ void poll() {
 
 State state() { return currentState; }
 const char* deviceName() { return currentName; }
+uint16_t vendorId() { return currentVid; }
+uint16_t productId() { return currentPid; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
+bool fm1Detected() { return currentState == State::Fm1Found || currentState == State::Fm1RomFound; }
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
+uint32_t midiRxEventCount() { return midiRxEvents; }
+void midiLastMessage(char* out, uint8_t capacity) { if (!out || !capacity) return; portENTER_CRITICAL(&stateMux); strlcpy(out, midiLast, capacity); portEXIT_CRITICAL(&stateMux); }
+void recordMidiMessage(const char* value) { portENTER_CRITICAL(&stateMux); strlcpy(midiLast, value, sizeof(midiLast)); midiRxEvents++; portEXIT_CRITICAL(&stateMux); }
 
 const char* statusText() {
   switch (currentState) {
@@ -128,6 +170,8 @@ const char* statusText() {
     case State::HostReady: return "USB HOST READY";
     case State::DeviceFound: return "USB DEVICE FOUND";
     case State::MidiFound: return "MIDI DEVICE FOUND";
+    case State::MassStorageFound: return "MASS STORAGE DEVICE";
+    case State::Fm1RomFound: return "FM1 ROM DETECTED";
     case State::Fm1Found: return "FM1 CONNECTED";
     case State::Error: return "USB HOST ERROR";
   }
@@ -142,6 +186,19 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
   if (index >= CFG_TUH_MIDI) return;
   midiPresent[index] = true;
   fm1Present[index] = false;
+  uint16_t vid = 0, pid = 0;
+  if (tuh_vid_pid_get(deviceAddress, &vid, &pid)) {
+    currentVid = vid;
+    currentPid = pid;
+  } else {
+    currentVid = 0;
+    currentPid = 0;
+  }
+  tuh_bus_info_t bus{};
+  const bool routed=tuh_bus_info_get(deviceAddress,&bus);
+  updateLoader[index]=currentVid==0x1209 && currentPid==2;
+  nexus::fm1os::attach(index,routed?currentVid:0,routed?currentPid:0,
+                      {bus.rhport,bus.hub_addr,bus.hub_port});
   setState(State::MidiFound, "USB MIDI");
   memset(productStrings[index], 0, sizeof(productStrings[index]));
   if (!tuh_descriptor_get_product_string(deviceAddress, 0x0409, productStrings[index],
@@ -151,8 +208,29 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
 
 void onMidiUnmount(uint8_t index) {
   if (index >= CFG_TUH_MIDI) return;
+  nexus::fm1os::detach(index);
+  nexus::dock::end(index);
   midiPresent[index] = false;
   fm1Present[index] = false;
+  updateMidiState();
+}
+
+void onMscMount(uint8_t deviceAddress) {
+  uint16_t vid = 0, pid = 0;
+  massStoragePresent = true;
+  const bool idRead = tuh_vid_pid_get(deviceAddress, &vid, &pid);
+  currentVid = idRead ? vid : 0;
+  currentPid = idRead ? pid : 0;
+  fm1RomPresent = idRead &&
+                  vid == 0x4C4A && pid == 0x8057;
+  setState(fm1RomPresent ? State::Fm1RomFound : State::MassStorageFound,
+           fm1RomPresent ? "FM1 ROM BOOTLOADER" : "USB MASS STORAGE");
+}
+
+void onMscUnmount(uint8_t deviceAddress) {
+  (void)deviceAddress;
+  massStoragePresent = false;
+  fm1RomPresent = false;
   updateMidiState();
 }
 } // namespace nexus::usb
@@ -168,11 +246,22 @@ void tuh_midi_mount_cb(uint8_t index, const tuh_midi_mount_cb_t* mount) {
   if (mount) nexus::usb::onMidiMount(index, mount->daddr);
 }
 void tuh_midi_umount_cb(uint8_t index) { nexus::usb::onMidiUnmount(index); }
+void tuh_msc_mount_cb(uint8_t deviceAddress) { nexus::usb::onMscMount(deviceAddress); }
+void tuh_msc_umount_cb(uint8_t deviceAddress) { nexus::usb::onMscUnmount(deviceAddress); }
 void tuh_midi_rx_cb(uint8_t index, uint32_t) {
   if (index >= CFG_TUH_MIDI) return;
   uint8_t packets[64];
-  while (tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
-    // Detection-only build: drain input without sending MIDI or SysEx commands.
+  while (uint32_t n = tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
+    if (!nexus::fm1os::receive(index, packets, n))
+      nexus::dock::onMidiPackets(index, packets, n);
+    for (uint32_t i = 0; i + 3 < n; i += 4) {
+      const uint8_t cin = packets[i] & 0x0F;
+      if ((cin >= 0x08 && cin <= 0x0E) || (cin >= 0x02 && cin <= 0x07)) {
+        char message[16];
+        snprintf(message, sizeof(message), "%02X %02X %02X", packets[i+1], packets[i+2], packets[i+3]);
+        nexus::usb::recordMidiMessage(message);
+      }
+    }
   }
 }
 }
