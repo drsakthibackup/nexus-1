@@ -15,6 +15,8 @@ on:
       - "firmware/esp32-companion/**"
       - "shared/protocol/**"
       - "site/**"
+      - "scripts/prepare-nexus-installer.sh"
+      - "tests/nexus-installer.test.mjs"
       - ".github/workflows/nexus1-es3c28p.yml"
   pull_request:
     paths:
@@ -24,7 +26,33 @@ on:
   workflow_dispatch:
 
 jobs:
+  preview-assets:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare verified FM1 and companion previews
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/prepare-nexus-installer.sh preview-site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test FM1 installer package and device guards
+        run: node --test tests/nexus-installer.test.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-preview-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: preview-site/
+          if-no-files-found: error
+          retention-days: 7
   build-es3c28p:
+    needs: preview-assets
+    if: ${{ !cancelled() && (needs.preview-assets.result == 'success' || needs.preview-assets.result == 'skipped') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -182,6 +210,25 @@ jobs:
           path: nexus1-es3c28p-hardware-test.zip
           if-no-files-found: error
 
+      - name: Include pinned NEXUS OS and companion previews
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+        uses: actions/download-artifact@v4
+        with:
+          name: installer-preview-assets-${{ github.run_id }}-${{ github.run_attempt }}
+          path: site
+      - uses: actions/setup-node@v4
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+        with:
+          node-version: '22'
+      - name: Verify unified installer files
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
+        run: |
+          test -s site/firmware/nexus-os-fm1-preview.fwsc
+          test -s site/firmware/nexus1-es3c28p-preview521-merged.bin
+          test -s site/firmware/fm1-splash.png
+          test -s site/manifest-es3c28p-preview521.json
+          test -s site/ota-es3c28p.json
+          NEXUS_PACKAGE_PATH=site/firmware/nexus-os-fm1-preview.fwsc node --test tests/nexus-installer.test.mjs
       - name: Stamp installer with the deployed build number
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
         run: sed -i "s/__BUILD_NUMBER__/${GITHUB_RUN_NUMBER}/g" site/index.html
