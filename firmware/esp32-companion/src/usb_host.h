@@ -9,6 +9,7 @@ const char* statusText();
 const char* deviceName();
 bool fm1Connected();
 bool bootloaderConnected();
+bool bootloaderStorageInterfaceFound();
 bool midiConnected();
 void onUsbDeviceMount(uint8_t deviceAddress);
 void onUsbDeviceUnmount(uint8_t deviceAddress);
