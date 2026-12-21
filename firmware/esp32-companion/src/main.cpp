@@ -170,8 +170,9 @@ void drawHub(){
   panel(10,94,220,52,PANEL2);
   String name=f.name;if(name.length()>18)name=name.substring(0,18);
   label(name,16,102,1,WHITE,PANEL2);
-  panel(177,118,49,22,PANEL);label("INSTALL",180,125,1,AMBER);
-  label("LOCKED",16,125,1,AMBER,PANEL2);
+  // Top-right action is on the same row as the firmware name.
+  panel(176,96,52,22,PANEL);label("INSTALL",179,103,1,AMBER);
+  label("LOCKED - PROTOCOL PENDING",16,125,1,AMBER,PANEL2);
   panel(10,152,220,104);
   label("Size: "+String(f.bytes)+" bytes",16,164,1,WHITE);
   label("CRC32: "+String(selectedInspection.crc32,HEX),16,184,1,MUTED);
@@ -328,7 +329,7 @@ void onTap(int x,int y){
  }
  if(page==Page::Hub&&selectedFirmware>=0){
   if(y>=250){selectedFirmware=-1;drawPage();return;}
-  if(y>=112&&y<=145){hubMessage="INSTALL locked: stock FM1 protocol unverified";drawPage();return;}
+  if(x>=176&&y>=96&&y<119){hubMessage="INSTALL locked: stock FM1 protocol unverified";drawPage();return;}
   return;
  }
  if(page==Page::Hub&&y>=103&&y<248){
