@@ -762,7 +762,7 @@ String fm1InstallStatusLine(){
    if(detail.indexOf("INQUIRY FAILED")>=0)return "ROM INQUIRY FAILED - RETRY";
    return "STEP 1/4 - FM1 ROM DETECTED";
   }
-  case Fm1InstallUi::Failed:return "ROM NOT DETECTED - TAP RETRY";
+  case Fm1InstallUi::Failed:return "ROM INQUIRY FAILED / TIMEOUT";
   default:return "READY - TAP INSTALL";
  }
 }
@@ -1604,17 +1604,24 @@ void loop(){
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
  bool fm1InstallUiChanged=false;
- if((fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom) &&
-    currentUsbUiState==nexus::usb::State::Fm1RomFound){
-  fm1InstallUi=Fm1InstallUi::RomReady;fm1InstallUiChanged=true;
- }else if(fm1InstallUi==Fm1InstallUi::EnteringRom &&
-          currentUsbUiState!=nexus::usb::State::Fm1Found){
-  fm1InstallUi=Fm1InstallUi::WaitingRom;fm1InstallUiChanged=true;
- }
- if((fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom) &&
-    fm1InstallStartedAt && millis()-fm1InstallStartedAt>15000u &&
-    currentUsbUiState!=nexus::usb::State::Fm1RomFound){
-  fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
+ if(fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom){
+  if(currentUsbUiState==nexus::usb::State::Fm1RomFound){
+   const String romStatus=nexus::usb::deviceName();
+   if(romStatus.indexOf("INQUIRY OK")>=0){
+    fm1InstallUi=Fm1InstallUi::RomReady;fm1InstallUiChanged=true;
+   }else if(romStatus.indexOf("INQUIRY FAILED")>=0){
+    fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
+   }else if(fm1InstallUi!=Fm1InstallUi::WaitingRom){
+    fm1InstallUi=Fm1InstallUi::WaitingRom;fm1InstallUiChanged=true;
+   }
+  }else if(fm1InstallUi==Fm1InstallUi::EnteringRom &&
+           currentUsbUiState!=nexus::usb::State::Fm1Found){
+   fm1InstallUi=Fm1InstallUi::WaitingRom;fm1InstallUiChanged=true;
+  }
+  if(fm1InstallStartedAt && millis()-fm1InstallStartedAt>15000u &&
+     fm1InstallUi!=Fm1InstallUi::RomReady){
+   fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
+  }
  }
  if(fm1InstallUiChanged&&page==Page::HubDetail)drawPage();
  if(page==Page::Fm1Update){
