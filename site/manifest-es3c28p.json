@@ -1,14 +1,14 @@
 {
   "$schema": "https://esphome.github.io/esp-web-tools/manifest.schema.json",
   "name": "NEXUS-1 ES3C28P Hardware Test",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "firmware/nexus1-es3c28p-0.3.4-merged.bin",
+          "path": "firmware/nexus1-es3c28p-0.3.5-merged.bin",
           "offset": 0
         }
       ]
