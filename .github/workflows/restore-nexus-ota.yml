@@ -10,7 +10,7 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: pages
+  group: nexus-ota-repair
   cancel-in-progress: false
 jobs:
   restore:
