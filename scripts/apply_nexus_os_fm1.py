@@ -95,15 +95,19 @@ def main():
     path = root / "firmware/src/dock.c"
     src = path.read_text()
     src = replace_once(src, '#define APP_NAME "FM1-DOCK"', '#define APP_NAME "NEXUS OS"')
-    src = replace_once(src, 'case 0: put_s(p, "fm1-dock " AB_VER);', 'case 0: put_s(p, "NEXUS OS " AB_VER);')
-    src = replace_once(src, 'hb_log_u32("fm1-dock " APP_VER " boot, reset",', 'hb_log_u32("NEXUS OS " APP_VER " boot, reset",')
+    src = replace_once(src, 'case 0: put_s(p, "fm1-dock " AB_VER);', 'case 0: put_s(p, "NEXUS OS 0.2 (NX02-P4)");')
+    src = replace_once(src, 'hb_log_u32("fm1-dock " APP_VER " boot, reset",', 'hb_log_u32("NEXUS OS 0.2 boot, reset",')
     src = replace_once(src, 'draw_text_box(0, 30, 240, &FONT_S, "MODULES", C_OFF, 1);',
                        'draw_text_box(0, 30, 240, &FONT_S, "NEXUS SYNTHS", RGB(60, 205, 255), 1);')
     src = replace_once(src, 'cv_begin(240, 28, i == sel ? RGB(40, 30, 60) : C_BLACK);',
                        'cv_begin(240, 28, i == sel ? RGB(23, 32, 75) : C_BLACK);')
     # Keep the upstream ABI and hardware/package ID; distinguish our host in INFO.
     src = replace_once(src, 'put_s((char *)b + IN_VER, APP_VER);',
-                       'put_s((char *)b + IN_VER, "NEXUS OS 0.1");')
+                       'put_s((char *)b + IN_VER, "NEXUS OS 0.2");')
+    # The USB updater product stays FM-1_921 across releases. Give INFO a
+    # separate NEXUS build ID so the companion can verify a real update.
+    src = replace_once(src, 'put_s((char *)b + IN_BUILD, APP_BUILD);',
+                       'put_s((char *)b + IN_BUILD, "NX02-P4");')
     # Slot zero is special: find_key returns zero both for built-in SINE and
     # a missing name. Match its displayed name explicitly before effect lookup.
     src = replace_once(src, 'if (cmd == D_SELECT && !k) {',
