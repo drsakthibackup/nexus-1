@@ -1,0 +1,65 @@
+name: Restore NEXUS OTA release
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/restore-nexus-ota.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Recover verified Build 538 website
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api repos/$GH_REPO/actions/runs/50802706198 > run.json
+          python3 - <<'PY'
+          import json
+          run = json.load(open("run.json"))
+          assert run["conclusion"] == "success"
+          assert run["head_sha"] == "2e24fce68813653497c984d671adc1a8ae891890"
+          PY
+          gh api repos/$GH_REPO/actions/artifacts/17439280564/zip > release.zip
+          echo "afb1d7f80ac679231290444452e780f1bc88b21fceb23d25e26f99753201449b  release.zip" | sha256sum -c -
+          unzip -q release.zip -d archive
+          mkdir site
+          tar -xf archive/artifact.tar -C site
+      - name: Verify OTA manifest and firmware bytes
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("site")
+          m = json.loads((root / "ota-es3c28p.json").read_text())
+          assert m["board"] == "es3c28p" and m["build"] == 538
+          assert m["image_url"] == "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin"
+          data = (root / "firmware/nexus1-es3c28p-ota.bin").read_bytes()
+          assert data[0] == 0xE9
+          assert len(data) == m["size"]
+          assert hashlib.sha256(data).hexdigest() == m["sha256"]
+          assert (root / "index.html").is_file()
+          print("Verified Build", m["build"], "bytes", len(data), "SHA256", m["sha256"])
+          PY
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+          name: ota-restored-${{ github.run_id }}
+      - uses: actions/deploy-pages@v4
+        id: deployment
+        with:
+          artifact_name: ota-restored-${{ github.run_id }}
