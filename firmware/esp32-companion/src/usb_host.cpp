@@ -23,6 +23,25 @@ constexpr uint32_t HOST_START_DELAY_MS = 1800;
 static volatile State currentState = State::Waiting;
 static volatile bool hostStarted = false;
 static volatile uint8_t bootloaderAddress = 0;
+static volatile bool bootloaderMscInterface = false;
+static uint8_t bootloaderConfig[256] __attribute__((aligned(4))) = {};
+
+void bootloaderConfigDone(tuh_xfer_t* transfer) {
+  if (!transfer || transfer->result != XFER_RESULT_SUCCESS || transfer->daddr != bootloaderAddress) return;
+  const uint16_t total = (uint16_t)bootloaderConfig[2] | ((uint16_t)bootloaderConfig[3] << 8);
+  const uint16_t limit = total < sizeof(bootloaderConfig) ? total : sizeof(bootloaderConfig);
+  // Descriptor-only inspection; no interface claim, SCSI commands, erase or writes.
+  for (uint16_t i=0; i+9<=limit && bootloaderConfig[i]>=2;) {
+    const uint8_t len=bootloaderConfig[i];
+    if (i+len>limit) break;
+    if (bootloaderConfig[i+1]==TUSB_DESC_INTERFACE && len>=9 && bootloaderConfig[i+5]==TUSB_CLASS_MSC) {
+      bootloaderMscInterface=true;
+      break;
+    }
+    i+=len;
+  }
+}
+
 constexpr uint16_t FM1_BOOT_VID = 0x4C4A;
 constexpr uint16_t FM1_BOOT_PID = 0x8057;
 static volatile bool midiPresent[CFG_TUH_MIDI] = {};
@@ -126,6 +145,7 @@ State state() { return currentState; }
 const char* deviceName() { return currentName; }
 bool fm1Connected() { return currentState == State::Fm1Found; }
 bool bootloaderConnected() { return bootloaderAddress != 0; }
+bool bootloaderStorageInterfaceFound() { return bootloaderAddress != 0 && bootloaderMscInterface; }
 bool midiConnected() { return currentState == State::MidiFound || currentState == State::Fm1Found; }
 
 const char* statusText() {
@@ -147,13 +167,17 @@ void onUsbDeviceMount(uint8_t deviceAddress) {
   tuh_vid_pid_get(deviceAddress, &vid, &pid);
   if (vid==FM1_BOOT_VID && pid==FM1_BOOT_PID) {
     bootloaderAddress=deviceAddress;
+    bootloaderMscInterface=false;
+    memset(bootloaderConfig, 0, sizeof(bootloaderConfig));
+    // Request only the USB configuration descriptor to identify MSC class.
+    tuh_descriptor_get_configuration(deviceAddress, 0, bootloaderConfig, sizeof(bootloaderConfig), bootloaderConfigDone, 0);
     setState(State::BootloaderFound, "FM1 BOOTLOADER");
     return;
   }
   if (currentState == State::HostReady) setState(State::DeviceFound);
 }
 void onUsbDeviceUnmount(uint8_t deviceAddress) {
-  if (bootloaderAddress==deviceAddress) { bootloaderAddress=0; updateMidiState(); }
+  if (bootloaderAddress==deviceAddress) { bootloaderAddress=0; bootloaderMscInterface=false; updateMidiState(); }
 }
 
 void onMidiMount(uint8_t index, uint8_t deviceAddress) {
