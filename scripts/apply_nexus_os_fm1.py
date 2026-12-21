@@ -46,7 +46,7 @@ def asset_header(path):
 UI = r'''
 /* NEXUS OS presentation overlay: reuse the resident canvas; no extra framebuffer.
  * The logo is the user's approved blue/violet image, with a native progress
- * bar drawn separately. No artificial delay is added to the startup path. */
+ * bar drawn separately. A bounded, interruptible presentation hold is used only on normal boot. */
 #include "nexus_splash.h"
 COLD static void nexus_boot_logo(void)
 {
@@ -71,6 +71,24 @@ COLD static void nexus_boot_prepared(void)
     lcd_fill(120, 179, 96, 8, RGB(180, 60, 255));
     lcd_sync();
 }
+/* Finish the presentation without blocking a recovery request, a live input
+ * or a pending host handshake. No module or updater command is serviced until
+ * the original startup sequence completes; pending frames remain queued. */
+COLD static void nexus_boot_hold(uint32_t started)
+{
+    while ((uint32_t)(fm1_ticks() - started) < 2000u * 1000u * FM1_TICKS_PER_US) {
+        const uint8_t *frame;
+        uint32_t length;
+        if (fm1_in.buttons >> BTN_OCT_DOWN & 1u)
+            rescue_late();
+        if (fm1_in.buttons || fm1_in.notes || usb.ota_req || usb.uboot_req ||
+            mi_w != mi_r || ota_frame_get(&frame, &length))
+            break;
+        fm1_wdt_feed();
+        usb_retry(fm1_ms);
+        fm1_delay_ms(5);
+    }
+}
 '''
 def main():
     root = Path(sys.argv[1])
@@ -91,17 +109,25 @@ def main():
     src = replace_once(src, 'if (cmd == D_SELECT && !k) {',
                        'if (cmd == D_SELECT && !k && name_key(name) != name_key(mods[0].name)) {')
     src = replace_once(src, 'static void app_main(void)\n{', UI + '\nstatic void app_main(void)\n{')
+    # Track when the actual logo has appeared, separately from the start of boot.
+    src = replace_once(src, '    uint32_t prev = 0, k, full = 1, picker = 0, sel = 0, t_top = 0, held_any = 0, safe = 0;',
+                       '    uint32_t prev = 0, k, full = 1, picker = 0, sel = 0, t_top = 0, held_any = 0, safe = 0;\n'
+                       '    uint32_t nexus_logo_at = 0, nexus_logo_shown = 0;')
     # Run only on normal boot and check the rescue key around the presentation.
     src = replace_once(src, '    safe = (fm1_in.buttons >> BTN_OCT_UP) & 1u;\n    ble_boot(safe);',
                        '    safe = (fm1_in.buttons >> BTN_OCT_UP) & 1u;\n'
                        '    if (fm1_in.buttons >> BTN_OCT_DOWN & 1u) rescue_late();\n'
-                       '    if (!safe && !bootguard.failed) nexus_boot_logo();\n'
+                       '    if (!safe && !bootguard.failed) {\n'
+                       '        nexus_boot_logo(); nexus_logo_at = fm1_ticks(); nexus_logo_shown = 1;\n'
+                       '    }\n'
                        '    if (fm1_in.buttons >> BTN_OCT_DOWN & 1u) rescue_late();\n'
                        '    ble_boot(safe);')
     src = replace_once(src, '    fx_start();\n    lcd_fill(0, 0, 240, 240, C_BLACK);',
                        '    fx_start();\n'
                        '    if (fm1_in.buttons >> BTN_OCT_DOWN & 1u) rescue_late();\n'
-                       '    if (!safe && !bootguard.failed) nexus_boot_prepared();\n'
+                       '    if (!safe && !bootguard.failed && nexus_logo_shown) {\n'
+                       '        nexus_boot_prepared(); nexus_boot_hold(nexus_logo_at);\n'
+                       '    }\n'
                        '    if (fm1_in.buttons >> BTN_OCT_DOWN & 1u) rescue_late();\n'
                        '    lcd_fill(0, 0, 240, 240, C_BLACK);')
     header = asset_header(Path(sys.argv[2]))

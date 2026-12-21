@@ -27,11 +27,8 @@ Before embedding it in the resident host:
 5. Keep the boot screen short and non-blocking; HOME must remain responsive and the host must continue to reach its safe/rescue path if module startup fails.
 6. Include an attribution/reference note for the generated design master in the project artwork directory when the binary asset is added.
 
-## Current status
+## Next FM1-only preview (prepared after preview #2)
 
-- Visual direction: approved.
-- Firmware integration: not yet implemented.
-- Panel geometry and pixel format: must be confirmed from source before raster conversion.
-- Physical display validation: not performed.
+The pinned, published preview #2 retains its original short splash. This unpublished follow-up keeps the exact same logo and palette. On normal boot it targets a two-second logo presentation measured from the end of the logo draw. It completes the ordinary initialization while the logo is visible and holds only the remainder of the time, if any. It abandons the hold on local note/button input, pending USB MIDI/SysEx, or an updater request; OCT- keeps its rescue priority. The watchdog is fed during the bounded wait, and safe boot / failed-boot paths bypass the logo. Recovery paths, ABI, module selection logic and package identity are unchanged.
 
-The artwork must not delay resident host stability, module discovery, HOME picker operation, or the NEXUS-1 remote SELECT path.
+Do not install the follow-up until the existing FM1 preview and newer ESP32 OTA are verified together. The new FM1 preview is an Actions artifact only, not a change to the published FM1 installer. Hardware display duration and USB behavior remain untested.
