@@ -303,12 +303,12 @@ jobs:
       - name: Verify unified installer files
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/feature/firmware-hub-build61'
         run: |
-          test -s site/firmware/nexus-os-fm1-preview.fwsc
+          test -s site/firmware/nexus-os-fm1-NX02-P4.fwsc
           test -s site/firmware/nexus1-es3c28p-preview521-merged.bin
           test -s site/firmware/fm1-splash.png
           test -s site/manifest-es3c28p-preview521.json
           test -s site/ota-es3c28p.json
-          NEXUS_PACKAGE_PATH=site/firmware/nexus-os-fm1-preview.fwsc node --test tests/nexus-installer.test.mjs
+          NEXUS_PACKAGE_PATH=site/firmware/nexus-os-fm1-NX02-P4.fwsc node --test tests/nexus-installer.test.mjs
       - name: Stamp installer with the deployed build number
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feature/firmware-hub-build61')
         run: sed -i "s/__BUILD_NUMBER__/${GITHUB_RUN_NUMBER}/g" site/index.html
@@ -326,3 +326,4 @@ jobs:
         uses: actions/deploy-pages@v4
         with:
           artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+

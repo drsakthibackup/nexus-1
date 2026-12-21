@@ -6,10 +6,10 @@ import { NOT_DEVICE, looksOurs, pairPorts, portKey } from "./vendor/fm1-dock/ins
 import { checkPackage, installOn, findDock } from "./vendor/fm1-dock/install/fm1install.js?v=connection2";
 
 export const PACKAGE = Object.freeze({
-  file: "nexus-os-fm1-preview.fwsc",
+  file: "nexus-os-fm1-NX02-P4.fwsc",
   product: "FM-1_921",
   size: 611118,
-  sha256: "bdbcd07db557fd773b74c85c354b1bf7ab653c0d67735fc07e453cd62b80dc26"
+  sha256: "0abe7478d2753fe98dfefedd04f6e42f3c90690d13ea32385374e2f786cd5c89"
 });
 export function isSupportedIdentity(id) {
   return !!id && (
@@ -93,7 +93,7 @@ async function inspectResident(access) {
   } finally { found.dock.close(); }
 }
 export function verifiedResident(resident) {
-  return resident?.info?.board === "fm1" && resident.info.version === "NEXUS OS 0.1" &&
+  return resident?.info?.board === "fm1" && resident.info.version === "NEXUS OS 0.2" &&
     resident.hello?.abi === 2 &&
     ["SINE", "KEYS"].every(name => resident.modules.some(m => m.name === name && m.state === "ok"));
 }
@@ -192,8 +192,8 @@ function bind() {
       const resident = await inspectResident(access);
       if (!verifiedResident(resident)) throw new Error("Updater completed, but NEXUS OS version/SINE/KEYS could not be verified. Inspect the FM1 before attempting another update.");
       progress.value = 4;
-      say("Verified: NEXUS OS 0.1 with SINE and KEYS. Test the HOME selector on your FM1.", "ok");
-      device.textContent = "Connected · NEXUS OS 0.1";
+      say("Verified: NEXUS OS 0.2 with SINE and KEYS. Test the HOME selector on your FM1.", "ok");
+      device.textContent = "Connected · NEXUS OS 0.2";
     } catch(error) {
       say((writing ? "Update not fully confirmed. " : "") + (error.message || String(error)) +
         (writing ? " Check the FM1 screen and recovery guide before retrying." : ""), "error");
@@ -204,3 +204,4 @@ function bind() {
   state();
 }
 if (typeof document !== "undefined") bind();
+

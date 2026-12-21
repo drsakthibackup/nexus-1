@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { PACKAGE, isSupportedIdentity, midiPairs, scopedAccess, discover, identify, validateFirmware, verifiedResident } from "../site/fm1-installer.js";
-const path = process.env.NEXUS_PACKAGE_PATH || "preview-site/firmware/nexus-os-fm1-preview.fwsc";
+const path = process.env.NEXUS_PACKAGE_PATH || "preview-site/firmware/nexus-os-fm1-NX02-P4.fwsc";
 const raw = new Uint8Array(readFileSync(path));
 
 test("verified built FM1 preview has expected identity, loader and CRCs", async () => {
@@ -84,9 +84,10 @@ test("SMK, newer flash and FM1 Open are blocked even if MIDI identity replies",a
   }
 });
 test("shared firmware ID is not sufficient proof of successful install", () => {
-  const resident = {info:{board:"fm1",version:"NEXUS OS 0.1"},hello:{abi:2},modules:[{name:"SINE",state:"ok"},{name:"KEYS",state:"ok"}]};
+  const resident = {info:{board:"fm1",version:"NEXUS OS 0.2"},hello:{abi:2},modules:[{name:"SINE",state:"ok"},{name:"KEYS",state:"ok"}]};
   assert(verifiedResident(resident));
   assert(!verifiedResident({...resident,info:{...resident.info,version:"fm1-dock"}}));
   assert(!verifiedResident({...resident,modules:resident.modules.slice(0,1)}));
   assert(!verifiedResident({...resident,hello:{abi:99}}));
 });
+
