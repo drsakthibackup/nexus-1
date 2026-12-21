@@ -177,7 +177,7 @@ void drawHub(){
   label("Size: "+String(f.bytes)+" bytes",16,164,1,WHITE);
   label("CRC32: "+String(selectedInspection.crc32,HEX),16,184,1,MUTED);
   label("SD checked: "+String(selectedInspection.status==nexus::install::Status::ReadyForProtocol?"YES":"NO"),16,204,1,MUTED);
-  label("FM1 transfer: NOT VERIFIED",16,224,1,AMBER);
+  label(nexus::usb::bootloaderConnected()?"BOOTLOADER DETECTED":"FM1 transfer: NOT VERIFIED",16,224,1,nexus::usb::bootloaderConnected()?GREEN:AMBER);
   label("BACK",18,261,1,ACCENT,BG);
   return;
  }
@@ -440,7 +440,7 @@ void loop(){
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
-  if(page==Page::Home || page==Page::Tests) drawPage();
+  if(page==Page::Home || page==Page::Tests || (page==Page::Hub && selectedFirmware>=0)) drawPage();
  }
  wifiService.poll();
  const nexus::hub::WifiState currentWifiUiState = wifiService.state();
