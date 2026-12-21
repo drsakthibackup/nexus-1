@@ -758,7 +758,7 @@ String fm1InstallStatusLine(){
   case Fm1InstallUi::WaitingRom:return "STEP 1/4 - WAITING FOR ROM USB";
   case Fm1InstallUi::RomReady:{
    String detail=nexus::usb::deviceName();
-   if(detail.indexOf("INQUIRY OK")>=0)return "STEP 1/4 - ROM INQUIRY OK";
+   if(detail.indexOf("INQUIRY OK")>=0)return "STEP 1/4 OK - LOADER NOT READY";
    if(detail.indexOf("INQUIRY FAILED")>=0)return "ROM INQUIRY FAILED - RETRY";
    return "STEP 1/4 - FM1 ROM DETECTED";
   }
@@ -1345,7 +1345,7 @@ void onTap(int x,int y){
     Serial.printf("[NEXUS][FM1] INSTALL staging: save package to SD %s\\n",queued?"queued":"unavailable");
    }else if(nexus::usb::state()==nexus::usb::State::Fm1RomFound){
     fm1InstallUi=Fm1InstallUi::RomReady;
-    Serial.printf("[NEXUS][FM1] INSTALL source ready: %s (%lu bytes); FM1 ROM transport ready\\n",
+    Serial.printf("[NEXUS][FM1] ROM detected (not installed): %s (%lu bytes); loader/write/readback unavailable\\n",
       selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize));
    }else if(!nexus::usb::fm1Connected()){
     fm1InstallUi=Fm1InstallUi::NeedsFm1;
