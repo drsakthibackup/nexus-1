@@ -142,7 +142,8 @@ const char* statusText() {
 
 void onUsbDeviceMount(uint8_t deviceAddress) {
   uint16_t vid=0, pid=0;
-  if (tuh_vid_pid_get(deviceAddress, &vid, &pid) && vid==FM1_BOOT_VID && pid==FM1_BOOT_PID) {
+  tuh_vid_pid_get(deviceAddress, &vid, &pid);
+  if (vid==FM1_BOOT_VID && pid==FM1_BOOT_PID) {
     bootloaderAddress=deviceAddress;
     setState(State::BootloaderFound, "FM1 BOOTLOADER");
     return;
