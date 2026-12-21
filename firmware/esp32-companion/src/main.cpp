@@ -765,7 +765,9 @@ void drawHubDetail(){
   info("DEVICE ID",selectedSdFirmwareProduct);
   info("IDENTITY",selectedSdFirmwareValid?"HEADER PARSED":"NOT RECOGNISED");
   info("INTEGRITY",selectedSdValidationAttempted?String(selectedSdValidation.reason):"NOT CHECKED");
-  info("COMPATIBILITY","NOT CHECKED");
+  info("COMPATIBILITY",selectedSdValidationAttempted ?
+    (selectedSdValidation.integrityValid && selectedSdFirmwareProduct.startsWith("FM-1") ? "FM1 COMPATIBLE" : "REVIEW REQUIRED") :
+    "NOT CHECKED");
  }else{
   info("AUTHOR",selectedHubEntry.author);
   info("VERSION",selectedHubEntry.version);
@@ -1296,7 +1298,9 @@ void onTap(int x,int y){
   }
  }
  if(page==Page::HubDetail){
-  if(selectedSdFirmwarePath.length()&&y>=224&&y<246){
+  // Use a generous hit box: the FT6336 reports a few pixels of variation
+  // around the rendered validation row in portrait mode.
+  if(selectedSdFirmwarePath.length()&&y>=210&&y<250){
    if(firmwareHub.busy()){Serial.println("[NEXUS][FM1] validation deferred while Hub is busy");drawPage();return;}
    File package=SD_MMC.open(selectedSdFirmwarePath,FILE_READ);
    selectedSdValidationAttempted=true;
@@ -1738,3 +1742,4 @@ void loop(){
  }
  wasDown=down;delay(1);
 }
+
