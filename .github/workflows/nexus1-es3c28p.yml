@@ -16,6 +16,8 @@ on:
       - "shared/protocol/**"
       - "site/**"
       - "scripts/prepare-nexus-installer.sh"
+      - "scripts/preserve-build526-recovery.sh"
+      - "assets/nexus-os/modules/**"
       - "scripts/prepare-connection-fix-pages.sh"
       - "tests/nexus-installer.test.mjs"
       - ".github/workflows/nexus1-es3c28p.yml"
@@ -62,6 +64,10 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
+      - name: Preserve hardware-confirmed Build 526 recovery archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/preserve-build526-recovery.sh
       - name: Prepare verified FM1 and companion previews
         env:
           GH_TOKEN: ${{ github.token }}
@@ -89,8 +95,17 @@ jobs:
           /tmp/nexus1-protocol-test
       - name: Run NEXUS OS resident session tests
         run: |
-          c++ -std=c++17 -Wall -Wextra -Werror -pthread -Ifirmware/esp32-companion/tests/session_fakes -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/src/fm1dock_session.cpp firmware/esp32-companion/tests/fm1dock_session_test.cpp -o /tmp/nexus-fm1-session-test
+          c++ -std=c++17 -Wall -Wextra -Werror -pthread -Ifirmware/esp32-companion/tests/session_fakes -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/src/fm1dock_session.cpp firmware/esp32-companion/src/nexus_trial_asset.cpp firmware/esp32-companion/tests/fm1dock_session_test.cpp -o /tmp/nexus-fm1-session-test
           /tmp/nexus-fm1-session-test
+      - name: Verify pinned resident module fixture
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, re
+          asset=pathlib.Path("assets/nexus-os/modules/ensemble.dock").read_bytes()
+          assert hashlib.sha256(asset).hexdigest()=="42f8fcab6c0a5cbba45707c5186b0efcf42419985ec99dc98ddd623247d5b7e5"
+          source=pathlib.Path("firmware/esp32-companion/src/nexus_trial_asset.cpp").read_text()
+          assert bytes(int(x,16) for x in re.findall(r"0x([0-9a-f]{2})", source))==asset
+          PY
       - name: Run FM1 package validator fixture tests
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/tests/fakes -Ifirmware/esp32-companion/src firmware/esp32-companion/src/fm1_package_validator.cpp firmware/esp32-companion/tests/fm1_package_validator_test.cpp -o /tmp/nexus1-fm1-package-test
@@ -168,7 +183,7 @@ jobs:
               "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
               "size": len(data),
               "sha256": hashlib.sha256(data).hexdigest(),
-              "notes": "NEXUS OS resident session test: HELLO, INFO, LIST and installed synth selection; matching boot logo. Full firmware swapping is not implemented."
+              "notes": "NEXUS OS first SD resident module trial: verified ENSEMBLE, RAM rehearsal, separate confirmed install. Standalone firmware files are not swappable."
           }
           payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)
@@ -212,7 +227,7 @@ jobs:
           After flashing, open serial monitor at 115200 baud.
           USB host mode is enabled. NEXUS-1 scans for USB-MIDI devices and identifies FM1 devices from their product descriptor.
           For a matching FM1 device running compatible resident firmware, NEXUS-1 performs HELLO/INFO/LIST discovery and enables installed synth selection in NEXUS OS. It reconciles changes from the actual device.
-          No full firmware installation, module deployment/deletion, bank writes, firmware backup/restore or RAM-menu loading is performed by this build. Installed synth selection changes the active module and the resident host may save its selection. The Hub's package download only saves a size- and SHA-256-verified .fwsc file to SD; it does not install it.
+          The SD MODULES screen permits only the pinned ENSEMBLE module from the matching GPL source. A RAM rehearsal (BEGIN/DATA/ABORT) must succeed before a separate confirmed install (BEGIN/DATA/COMMIT). Do not disconnect during the module-area flash write. Full firmware installation, module deletion, bank writes, firmware backup/restore and RAM-menu loading are not implemented. The Hub's package download only saves a size- and SHA-256-verified .fwsc file to SD; it does not install it.
           The Firmware Hub refreshes and caches the HTTPS catalogue, lists local .fwsc packages, and supports a separate verified package download to /fm1/. Downloads are checked for HTTPS URL, safe .fwsc filename, catalogue size, exact byte count, and SHA-256 before promotion from a .part file. Downloading does not install or flash the FM1.
           USB CDC serial may stop when host mode starts; use the on-screen status indicators.
           EOF
@@ -223,11 +238,11 @@ jobs:
           Flash: 16MB
           CI build commit (GITHUB_SHA): ${GITHUB_SHA}
           Source commit: ${SOURCE_COMMIT}
-          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, and resident HELLO/INFO/LIST and installed synth selection
+          Firmware scope: display/touch UI, navigation, XY touch test, SD diagnostics, USB-MIDI host enumeration, FM1 product-name detection, resident HELLO/INFO/LIST, installed synth selection, pinned ENSEMBLE SD module trial
           Firmware Hub scope: HTTPS catalogue refresh/cache, local .fwsc indexing, and verified package download to SD; no FM1 installation/flash
           NEXUS-1 updater: dual-slot ESP32 OTA, HTTPS manifest/image, SHA-256 verification; physical OTA test NOT PERFORMED by CI
-          Not implemented: full firmware installation/backup/restore, module deployment/deletion, bank writes or RAM-menu loading. Physical selection tests remain outstanding.
-          Protocol compatibility: NEXUS OS resident selection requires compatible resident firmware on the FM1
+          Not implemented: full firmware installation/backup/restore, arbitrary module deployment or deletion, bank writes or RAM-menu loading. Physical ENSEMBLE deployment remains untested.
+          Protocol compatibility: NEXUS OS resident selection requires compatible resident firmware on the FM1. The module trial requires the exact NEXUS OS 0.1 FM1 SINE+KEYS baseline and sufficient contiguous module space.
           USB host hardware validation: NOT PERFORMED by CI
           FM1 HELLO hardware validation: NOT PERFORMED by CI
           Firmware Hub SD/HTTPS hardware validation: NOT PERFORMED by CI

@@ -1,4 +1,5 @@
 #include "fm1dock_session.h"
+#include "nexus_trial_asset.h"
 #include <Arduino.h>
 #include <string.h>
 #include <mutex>
@@ -9,7 +10,9 @@ namespace nexus::dock {
 namespace {
 enum class Phase:uint8_t {
   Idle,HelloPending,HelloWaiting,InfoPending,InfoWaiting,ListPending,ListWaiting,
-  SelectWaiting,MonitorWaiting,Ready,Timeout,Rejected,Error
+  SelectWaiting,MonitorWaiting,Ready,Timeout,Rejected,Error,
+  TrialBeginPending,TrialBeginWaiting,TrialDataPending,TrialDataWaiting,
+  TrialAbortPending,TrialAbortWaiting,TrialCommitPending,TrialCommitWaiting
 };
 constexpr uint8_t kMaxSynthModules=32;
 constexpr uint32_t kTimeout=1800,kMonitorPeriod=1200;
@@ -27,15 +30,27 @@ uint32_t requestedAt=0,lastMonitor=0,listStarted=0;
 uint8_t rx[160];size_t rxSize=0;uint8_t decoded[96];
 uint8_t proto=0,abi=0,modules=0,activeIndex=0xFF;
 char version[17]={},build[13]={},model[17]={},board[8]={};
-uint32_t flashId=0,flashFree=0,flashLargest=0;
+uint32_t flashId=0,flashFree=0,flashLargest=0,maxFile=0;
 Module synths[kMaxSynthModules]{};
 uint8_t synthCount=0,seenCount=0;
+uint16_t listEntries=0;
 bool slotSeen[256]{};
 bool listDone=false,hostBusy=false,monitoring=false;
 bool verifying=false,ackGood=false;
 uint8_t selectedIndex=0xFF,ackIndex=0xFF;
 char selectedName[24]{};
 const char* outcome="";
+TrialResult trial=TrialResult::Idle;
+bool trialInstall=false,trialReadback=false,trialTransferOk=false,trialAck=false;
+uint8_t trialPrevious=0xFF;
+uint32_t trialOffset=0;
+uint8_t trialData[nexus::trial::kSize]{};
+const char* trialDetail="SELECT SD MODULE";
+bool runningTrial(){return trial==TrialResult::Running;}
+void finishTrial(TrialResult r,const char* detail){trial=r;trialDetail=detail;trialReadback=false;}
+void writeU32(uint8_t* p,uint32_t v){
+ for(unsigned i=0;i<4;i++)p[i]=static_cast<uint8_t>(v>>(8*i));
+}
 void copyField(char*out,size_t cap,const uint8_t*in,size_t len){
   size_t n=0;
   while(n+1<cap&&n<len&&in[n]){out[n]=static_cast<char>(in[n]);++n;}
@@ -46,7 +61,7 @@ uint32_t readU32(const uint8_t*p){
         (static_cast<uint32_t>(p[2])<<16)|(static_cast<uint32_t>(p[3])<<24);
 }
 void clearList(){
-  synthCount=seenCount=0;listDone=false;
+  synthCount=seenCount=0;listEntries=0;listDone=false;
   memset(synths,0,sizeof(synths));memset(slotSeen,0,sizeof(slotSeen));
 }
 void clearInfo(){
@@ -56,18 +71,21 @@ void clearInfo(){
 bool terminal(){return phase==Phase::Timeout||phase==Phase::Rejected||phase==Phase::Error;}
 bool readyLike(){return phase==Phase::Ready||phase==Phase::MonitorWaiting;}
 void resetSession(uint8_t index){
+ if(runningTrial())finishTrial(TrialResult::Unknown,"LINK CHANGED - CHECK FM1");
+ else if(trial!=TrialResult::Unknown)finishTrial(TrialResult::Idle,"CHECK SD MODULE");
  targetIndex=index;phase=index==0xFF?Phase::Idle:Phase::HelloPending;
  requestedAt=millis();expectedReplyCommand=expectedSequence=0;rxSize=0;
- proto=abi=modules=0;activeIndex=0xFF;hostBusy=false;
+ proto=abi=modules=0;activeIndex=0xFF;hostBusy=false;maxFile=0;
  clearInfo();clearList();verifying=ackGood=false;outcome="";
 }
 void fail(Phase p){
  if(verifying)outcome="SWAP NOT CONFIRMED";
+ if(runningTrial())finishTrial(TrialResult::Unknown,"LINK ERROR - CHECK FM1");
  verifying=false;listDone=false;activeIndex=0xFF;phase=p;rxSize=0;
 }
 bool sendRequest(uint8_t command,const uint8_t*payload,size_t payloadSize,Phase waiting){
  sequence=static_cast<uint8_t>((sequence+1u)&0x7Fu);if(!sequence)sequence=1;
- uint8_t frame[64];
+ uint8_t frame[320]; // 260-byte DATA plus CRC, pack7 and framing
  const size_t n=nexus1::fm1dock::encode(command,sequence,payload,payloadSize,frame,sizeof(frame));
  bool currentLink;
  {std::lock_guard<std::mutex> lock(inboxLock);currentLink=!linkChanged&&inputTarget==targetIndex&&!overflow;}
@@ -93,6 +111,52 @@ bool activeListed(uint8_t index){
  for(uint8_t i=0;i<synthCount;i++)if(synths[i].index==index)return true;
  return false;
 }
+bool baselineReady(){
+ if(!listDone||hostBusy||proto!=1||abi!=2||strcmp(board,"FM-1")||
+    strcmp(version,"NEXUS OS 0.1")||maxFile<nexus::trial::kSize||
+    flashFree<nexus::trial::kFlashNeed||flashLargest<nexus::trial::kFlashNeed||
+    modules!=2||synthCount!=2||listEntries!=2)return false;
+ bool sine=false,keys=false;
+ for(uint8_t i=0;i<synthCount;i++){
+  const Module&m=synths[i];
+  sine|=m.index==0&&m.kind==0&&m.state==0&&!strcmp(m.name,"SINE");
+  keys|=m.index==1&&m.kind==1&&m.state==0&&!strcmp(m.name,"KEYS");
+ }
+ return sine&&keys&&activeIndex<2;
+}
+bool moduleInstalled(){
+ if(hostBusy||!listDone||modules!=3||synthCount!=3||listEntries!=3)return false;
+ bool sine=false,keys=false,ensemble=false;
+ for(uint8_t i=0;i<synthCount;i++){
+  const Module&m=synths[i];
+  sine|=m.kind==0&&m.state==0&&!strcmp(m.name,"SINE");
+  keys|=m.kind==1&&m.state==0&&!strcmp(m.name,"KEYS");
+  ensemble|=m.kind==2&&m.state==0&&m.index==activeIndex&&
+      m.version==nexus::trial::kVersion&&m.size==nexus::trial::kCodeDataSize&&!strcmp(m.name,nexus::trial::kName);
+ }
+ return sine&&keys&&ensemble;
+}
+void verifyTrial(){
+ trialReadback=true;refresh();
+}
+void handleTrialList(){
+ if(!runningTrial())return;
+ if(trialReadback){
+  if(trialInstall&&trialAck&&trialTransferOk&&moduleInstalled())
+   finishTrial(TrialResult::Installed,"ENSEMBLE ACTIVE");
+  else if(!trialInstall&&trialAck&&trialTransferOk&&baselineReady()&&activeIndex==trialPrevious)
+   finishTrial(TrialResult::RamPassed,"RAM TEST PASSED");
+  else if(!trialInstall&&baselineReady())
+   finishTrial(TrialResult::Failed,"RAM TEST NOT VERIFIED");
+  else finishTrial(TrialResult::Unknown,"CHECK FM1 SYNTH LIST");
+  return;
+ }
+ if(!baselineReady()){
+  finishTrial(TrialResult::Failed,"PREFLIGHT REFUSED");return;
+ }
+ trialPrevious=activeIndex;
+ phase=Phase::TrialBeginPending;trialDetail="PREPARING RAM";
+}
 bool selectedMatches(){
  for(uint8_t i=0;i<synthCount;i++)
   if(synths[i].index==activeIndex&&synths[i].state==0&&
@@ -112,7 +176,7 @@ void consumeFrame(){
      p[3]>kMaxSynthModules||p[4]>=p[3]||p[5]>1){fail(Phase::Rejected);return;}
   const bool wasMonitor=phase==Phase::MonitorWaiting;
   const uint8_t previousCount=modules,previousActive=activeIndex;
-  proto=p[1];abi=p[2];modules=p[3];activeIndex=p[4];hostBusy=p[5]!=0;
+  proto=p[1];abi=p[2];modules=p[3];activeIndex=p[4];hostBusy=p[5]!=0;maxFile=readU32(p+16);
   if(wasMonitor&&listDone&&previousCount==modules&&activeListed(activeIndex)){
     if(previousActive!=activeIndex)outcome="CHANGED ON FM1";
     phase=Phase::Ready;lastMonitor=millis();
@@ -135,9 +199,10 @@ void consumeFrame(){
        ?"SWAP CONFIRMED":"SWAP NOT CONFIRMED";
     verifying=false;
    }
+   handleTrialList();
   }else{
    if(n!=40||slotSeen[p[1]]){fail(Phase::Rejected);return;}
-   slotSeen[p[1]]=true;
+   slotSeen[p[1]]=true;++listEntries;
    const uint8_t kind=p[3],state=p[2];
    if(kind<=3){
     if(p[1]>=modules||state>6||!validName(p+16)){fail(Phase::Rejected);return;}
@@ -153,6 +218,29 @@ void consumeFrame(){
    }else if(kind>13||p[1]<0x80){fail(Phase::Rejected);return;}
    requestedAt=millis();
   }
+ }else if(phase==Phase::TrialBeginWaiting&&message.command==0x10){
+   if(n!=1||p[0]!=0){
+    trialTransferOk=false;finishTrial(TrialResult::Failed,"BEGIN REFUSED");refresh();
+   }else phase=Phase::TrialDataPending;
+ }else if(phase==Phase::TrialDataWaiting&&message.command==0x11){
+   const uint32_t left=nexus::trial::kSize-trialOffset;
+   const uint32_t count=left<256u?left:256u;
+   if(n!=8||p[0]!=0||readU32(p+4)!=trialOffset){
+    trialTransferOk=false;trialDetail="DATA ACK INVALID";phase=Phase::TrialAbortPending;
+   }else{
+    trialOffset+=count;
+    if(trialOffset==nexus::trial::kSize){
+     trialTransferOk=true;
+     phase=trialInstall?Phase::TrialCommitPending:Phase::TrialAbortPending;
+    }else phase=Phase::TrialDataPending;
+   }
+ }else if(phase==Phase::TrialAbortWaiting&&message.command==0x13){
+   trialAck=n==1&&p[0]==0;verifyTrial();
+ }else if(phase==Phase::TrialCommitWaiting&&message.command==0x12){
+   // An acknowledged commit may ask the host to restart. Never resend COMMIT.
+   trialAck=n==8&&p[0]==0&&p[2]==0;
+   if(!trialAck){finishTrial(TrialResult::Unknown,"COMMIT: CHECK FM1");refresh();}
+   else verifyTrial();
  }else if(phase==Phase::SelectWaiting&&
   (message.command==0x22||message.command==0x21)){
    ackGood=n==2&&p[0]==0;ackIndex=ackGood?p[1]:0xFF;
@@ -219,21 +307,51 @@ void poll(){
   sendRequest(0x01,nullptr,0,Phase::HelloWaiting);return;
  }
  if(phase==Phase::InfoPending){sendRequest(0x03,nullptr,0,Phase::InfoWaiting);return;}
+ if(phase==Phase::TrialBeginPending){
+  uint8_t payload[32]{};
+  writeU32(payload,nexus::trial::kSize);
+  writeU32(payload+4,nexus::trial::kCrc);
+  memcpy(payload+8,nexus::trial::kName,strlen(nexus::trial::kName));
+  trialDetail="SENDING TO FM1 RAM";
+  sendRequest(0x10,payload,sizeof(payload),Phase::TrialBeginWaiting);return;
+ }
+ if(phase==Phase::TrialDataPending){
+  uint8_t payload[260];writeU32(payload,trialOffset);
+  const uint32_t left=nexus::trial::kSize-trialOffset,n=left<256u?left:256u;
+  memcpy(payload+4,trialData+trialOffset,n);
+  sendRequest(0x11,payload,n+4u,Phase::TrialDataWaiting);return;
+ }
+ if(phase==Phase::TrialAbortPending){
+  trialDetail="RESTORING ORIGINAL SYNTH";
+  sendRequest(0x13,nullptr,0,Phase::TrialAbortWaiting);return;
+ }
+ if(phase==Phase::TrialCommitPending){
+  // Only reachable from a separately confirmed install, after the complete
+  // second transfer was acknowledged. No automatic retry after this point.
+  trialDetail="WRITING MODULE - KEEP POWER";
+  sendRequest(0x12,nullptr,0,Phase::TrialCommitWaiting);return;
+ }
+ if(phase==Phase::TrialCommitWaiting){
+  if(millis()-requestedAt>30000u){finishTrial(TrialResult::Unknown,"COMMIT: CHECK FM1");refresh();}
+  return;
+ }
  if(phase==Phase::ListPending){
   listStarted=millis();sendRequest(0x02,nullptr,0,Phase::ListWaiting);return;
  }
  if(phase==Phase::ListWaiting&&millis()-listStarted>8000){fail(Phase::Timeout);return;}
  if(millis()-requestedAt>kTimeout){
   if(phase==Phase::SelectWaiting){ackGood=false;ackIndex=0xFF;refresh();}
-  else fail(Phase::Timeout);
+  else if(phase==Phase::TrialBeginWaiting||phase==Phase::TrialDataWaiting){
+   trialTransferOk=false;phase=Phase::TrialAbortPending;
+  }else fail(Phase::Timeout);
  }
 }
 bool requestList(){
- if(targetIndex==0xFF||(!readyLike()&&!terminal()))return false;
+ if(runningTrial()||targetIndex==0xFF||(!readyLike()&&!terminal()))return false;
  verifying=false;outcome="";refresh();return true;
 }
 bool selectModule(const char*name){
- if(!name||targetIndex==0xFF||!readyLike()||!listDone||hostBusy||!infoValid())return false;
+ if(runningTrial()||!name||targetIndex==0xFF||!readyLike()||!listDone||hostBusy||!infoValid())return false;
  const size_t len=strnlen(name,24);if(!len||len>23)return false;
  const Module*found=nullptr;
  for(uint8_t i=0;i<synthCount;i++)
@@ -249,6 +367,21 @@ bool selectModule(const char*name){
  uint8_t payload[24]{};memcpy(payload,name,len);
  return sendRequest(0x22,payload,sizeof(payload),Phase::SelectWaiting);
 }
+bool trialAllowed(){return targetIndex!=0xFF&&readyLike()&&!runningTrial()&&baselineReady();}
+bool startTrial(const uint8_t*data,size_t size,bool install){
+ if(!data||size!=nexus::trial::kSize||!trialAllowed()||
+    (install&&trial!=TrialResult::RamPassed)||
+    memcmp(data,nexus::trial::bytes,size)!=0||
+    nexus1::fm1dock::crc32(data,size)!=nexus::trial::kCrc)return false;
+ memcpy(trialData,data,size);trialOffset=0;
+ trial=TrialResult::Running;trialInstall=install;trialReadback=trialTransferOk=trialAck=false;
+ trialPrevious=0xFF;trialDetail="CHECKING FM1 CAPACITY";outcome="";refresh();
+ return true;
+}
+bool trialActive(){return runningTrial();}
+TrialResult trialResult(){return trial;}
+uint32_t trialBytes(){return trialOffset;}
+const char*trialStatus(){return trialDetail;}
 const char*statusText(){
  switch(phase){
  case Phase::Idle:return"NEXUS: WAITING";
@@ -264,6 +397,10 @@ const char*statusText(){
  case Phase::Timeout:return"NEXUS: DEVICE TIMEOUT";
  case Phase::Rejected:return"NEXUS: REPLY INVALID";
  case Phase::Error:return"NEXUS: MIDI LINK ERROR";
+ case Phase::TrialBeginPending: case Phase::TrialBeginWaiting:
+ case Phase::TrialDataPending: case Phase::TrialDataWaiting:
+ case Phase::TrialAbortPending: case Phase::TrialAbortWaiting:
+ case Phase::TrialCommitPending: case Phase::TrialCommitWaiting:return"NEXUS: MODULE TRANSFER";
  }
  return"NEXUS: UNKNOWN";
 }

@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include <stddef.h>
 namespace nexus::dock {
 struct Module {
   uint8_t index;
@@ -16,6 +17,14 @@ void setMonitoring(bool enabled);
 void onMidiPackets(uint8_t midiIndex,const uint8_t*packets,uint32_t byteCount);
 bool requestList();
 bool selectModule(const char*name);
+// Only the byte-exact pinned ENSEMBLE package can enter this first trial.
+enum class TrialResult:uint8_t { Idle, Running, RamPassed, Installed, Failed, Unknown };
+bool startTrial(const uint8_t*data,size_t size,bool install);
+bool trialAllowed();
+bool trialActive();
+TrialResult trialResult();
+uint32_t trialBytes();
+const char*trialStatus();
 const char*statusText();
 const char*switchResult();
 bool helloValid();

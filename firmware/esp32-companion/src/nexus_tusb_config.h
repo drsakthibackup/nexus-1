@@ -31,6 +31,10 @@
 #undef CFG_TUH_MIDI_STREAM_API
 #define CFG_TUH_MIDI_STREAM_API 1
 
+// A 256-byte resident DATA message requires about 416 USB-MIDI FIFO bytes.
+#undef CFG_TUH_MIDI_TX_BUFSIZE
+#define CFG_TUH_MIDI_TX_BUFSIZE 1024
+
 // Reserve endpoint capacity for hub + MIDI class endpoints.
 #undef CFG_TUH_DWC2_ENDPOINT_MAX
 #define CFG_TUH_DWC2_ENDPOINT_MAX 24

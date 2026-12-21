@@ -13,6 +13,7 @@
 #include "hub_service.h"
 #include "ota_update.h"
 #include "nexus_splash.h"
+#include "nexus_trial_asset.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <algorithm>
@@ -115,8 +116,12 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
-enum class Page:uint8_t { Home, Dock, NexusOS, SwapSelect, Swap, Tests, SD, Hub, HubDetail, XY, Music, MidiSettings, Settings, Wifi, Display, Appearance, Startup, UsbSettings, Recovery, TouchCal, Update, Network, TouchDiag };
+enum class Page:uint8_t { Home, Dock, NexusOS, SdModules, SwapSelect, Swap, Tests, SD, Hub, HubDetail, XY, Music, MidiSettings, Settings, Wifi, Display, Appearance, Startup, UsbSettings, Recovery, TouchCal, Update, Network, TouchDiag };
 uint8_t nexusModulePage=0;
+bool trialFileChecked=false,trialInstallArmed=false;
+uint32_t trialArmedAt=0;
+uint8_t trialFileBytes[nexus::trial::kSize]{};
+String trialFileMessage="PREPARE TEST MODULE";
 enum class SwapFamily:uint8_t { Fm1, Smk37, Other };
 SwapFamily swapFamily=SwapFamily::Fm1;
 std::vector<String> swapFm1Files,swapSmk37Files,swapOtherFiles,swapFirmwareFiles;
@@ -294,7 +299,7 @@ void scanSdFirmwareFiles(){
 }
 
 const char* pageName(Page p) {
- switch(p){case Page::Home:return "HOME";case Page::Dock:return "SWAP FIRMWARE";case Page::NexusOS:return "NEXUS OS";case Page::SwapSelect:return "SELECT DEVICE LIBRARY";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::MidiSettings:return "MIDI CONTROL";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::Recovery:return "FM1 BACKUP & RECOVERY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";case Page::TouchDiag:return "TOUCH DIAGNOSTICS";}
+ switch(p){case Page::Home:return "HOME";case Page::Dock:return "SWAP FIRMWARE";case Page::NexusOS:return "NEXUS OS";case Page::SdModules:return "SD MODULES";case Page::SwapSelect:return "SELECT DEVICE LIBRARY";case Page::Swap:return "SWAP LIBRARY";case Page::Tests:return "HARDWARE TEST";case Page::SD:return "SD CARD";case Page::Hub:return "FIRMWARE HUB";case Page::HubDetail:return "FIRMWARE DETAILS";case Page::XY:return "XY CONTROL";case Page::Music:return "MUSIC";case Page::MidiSettings:return "MIDI CONTROL";case Page::Settings:return "SETTINGS";case Page::Wifi:return "WI-FI";case Page::Display:return "DISPLAY";case Page::Appearance:return "BRIGHTNESS & THEME";case Page::Startup:return "STARTUP & NAVIGATION";case Page::UsbSettings:return "USB & COMPUTER";case Page::Recovery:return "FM1 BACKUP & RECOVERY";case Page::TouchCal:return "TOUCH CALIBRATION";case Page::Update:return "FIRMWARE UPDATE";case Page::Network:return "NETWORK";case Page::TouchDiag:return "TOUCH DIAGNOSTICS";}
  return "NEXUS-1";
 }
 void label(const String&s,int x,int y,uint8_t size,uint16_t color,uint16_t bg=PANEL){
@@ -313,7 +318,7 @@ void nav(){
  const char* names[]={"HOME","SWAP","HUB","MUSIC","SET","NETWORK"};
  const Page pages[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};
  for(int i=0;i<6;i++){
-  const int x=i*40;const bool a=page==pages[i] || (i==1&&(page==Page::Swap||page==Page::SwapSelect||page==Page::HubDetail)) || (i==3&&page==Page::XY);
+  const int x=i*40;const bool a=page==pages[i] || (i==1&&(page==Page::NexusOS||page==Page::SdModules||page==Page::Swap||page==Page::SwapSelect||page==Page::HubDetail)) || (i==3&&page==Page::XY);
   const uint16_t ink=a?ACCENT:MUTED;
   if(a)ui.fillRoundRect(x+1,NAV_Y+3,38,36,5,PANEL2);
   const int cx=x+20,cy=NAV_Y+13;
@@ -509,14 +514,14 @@ void drawDock(){
  panel(10,54,220,42);label("SWAP FIRMWARE",20,68,2,ACCENT);
  panel(10,104,220,55,PANEL2);
  label("DEVICE CONNECTION",18,115,1,MUTED,PANEL2);
- const char* connection=rom?"FM1 ROM DEVICE":fm1Match?"USB-MIDI NAME MATCH":
+ const char* connection=rom?"FM1 ROM DEVICE":fm1Match?"USB-MIDI MATCH":
    state==nexus::usb::State::MidiFound?"USB MIDI DEVICE":
    hostActive?"NO FM1 MATCH YET":
    state==nexus::usb::State::Starting?"STARTING USB HOST":
    state==nexus::usb::State::Error?"USB HOST ERROR":"USB HOST WAITING";
- label(connection,18,135,2,(rom||fm1Match)?GREEN:AMBER,PANEL2);
+ label(connection,18,135,strlen(connection)>17?1:2,(rom||fm1Match)?GREEN:AMBER,PANEL2);
  panel(10,168,220,68);
- label("READ-ONLY RESIDENT HOST",18,179,1,MUTED);
+ label("RESIDENT HOST",18,179,1,MUTED,PANEL2);
  if(rom){
   label("FM1 ROM MODE DETECTED",18,198,1,GREEN);
   label("NO FIRMWARE ACCESS ENABLED",18,216,1,AMBER);
@@ -533,23 +538,6 @@ void drawDock(){
   label(hostActive?"USB HOST ACTIVE":"USB HOST NOT READY",18,198,1,hostActive?GREEN:AMBER);
   label("WAITING FOR FM1 IDENTIFICATION",18,216,1,MUTED);
  }
- panel(10,242,220,28,PANEL2);
- if(state==nexus::usb::State::Starting){
-  label("STARTING USB HOST...",18,247,1,AMBER,PANEL2);
-  label("AUTOMATIC START ENABLED",18,259,1,WHITE,PANEL2);
- }else if(rom){
-  label("READ-ONLY ROM DETECTION",18,247,1,AMBER,PANEL2);
-  label("NO RAM OR FLASH WRITES",18,259,1,WHITE,PANEL2);
- }else if(fm1Match){
-  label("USB-MIDI LINK DETECTED",18,247,1,GREEN,PANEL2);
-  label("RAM MENU NOT IMPLEMENTED",18,259,1,WHITE,PANEL2);
- }else if(state==nexus::usb::State::Error){
-  label("USB HOST ERROR",18,247,1,AMBER,PANEL2);
-  label(nexus::usb::deviceName(),18,259,1,WHITE,PANEL2);
- }else{
-  label(hostActive?"USB HOST ACTIVE":"USB HOST WAITING",18,247,1,ACCENT,PANEL2);
-  label("WAITING FOR FM1 DEVICE",18,259,1,WHITE,PANEL2);
- }
  // Two independent libraries: resident synth modules and full firmware packages.
  panel(10,242,106,24,ACCENT);
  label("NEXUS OS",29,249,1,TFT_BLACK,ACCENT);
@@ -560,7 +548,9 @@ void drawDock(){
 void drawNexusOS(){
  panel(10,50,220,34,PANEL2);
  label("< BACK",18,61,1,MUTED,PANEL2);
- label("RESIDENT SYNTHS",104,61,1,ACCENT,PANEL2);
+ label("SYNTHS",76,61,1,ACCENT,PANEL2);
+ panel(143,53,84,28,ACCENT);
+ label("SD MODULES",151,63,1,TFT_BLACK,ACCENT);
  panel(10,90,220,32);
  label(nexus::dock::statusText(),18,101,1,nexus::dock::helloValid()?GREEN:AMBER);
  if(!nexus::dock::helloValid()){
@@ -597,12 +587,92 @@ void drawNexusOS(){
  panel(84,250,72,18,ACCENT);label("REFRESH",96,254,1,TFT_BLACK,ACCENT);
  panel(162,250,68,18,PANEL2);label("NEXT",180,254,1,WHITE,PANEL2);
 }
+// The first trial package is byte-exact and contains no standalone firmware.
+// A known module is copied to its own SD directory on explicit user request.
+bool loadTrialModule(bool prepare){
+ trialFileChecked=false;
+ if(firmwareHub.busy()||sdBatchValidationRunning){
+  trialFileMessage="WAIT: SD CARD BUSY";return false;
+ }
+ if(!sdReady)checkSD();
+ if(!sdReady){trialFileMessage="SD CARD NOT READY";return false;}
+ const char* path=nexus::trial::kPath;
+ if(!SD_MMC.exists(path)){
+  if(!prepare){trialFileMessage="TEST MODULE MISSING";return false;}
+  if((!SD_MMC.exists("/nexus")&&!SD_MMC.mkdir("/nexus"))||
+     (!SD_MMC.exists("/nexus/modules")&&!SD_MMC.mkdir("/nexus/modules"))){
+   trialFileMessage="CANNOT CREATE SD FOLDER";return false;
+  }
+  const char* temp="/nexus/modules/ensemble.part";
+  if(SD_MMC.exists(temp)){trialFileMessage="REMOVE OLD ensemble.part";return false;}
+  File f=SD_MMC.open(temp,FILE_WRITE);
+  if(!f){trialFileMessage="CANNOT OPEN SD FILE";return false;}
+  const size_t written=f.write(nexus::trial::bytes,nexus::trial::kSize);f.close();
+  if(written!=nexus::trial::kSize){
+   trialFileMessage="SD COPY INCOMPLETE";return false;
+  }
+  // Verify the temporary copy from the actual SD before promoting it.
+  File check=SD_MMC.open(temp,FILE_READ);
+  const bool exact=check&&check.size()==nexus::trial::kSize&&
+   check.read(trialFileBytes,nexus::trial::kSize)==nexus::trial::kSize&&
+   memcmp(trialFileBytes,nexus::trial::bytes,nexus::trial::kSize)==0;
+  if(check)check.close();
+  if(!exact||SD_MMC.exists(path)||!SD_MMC.rename(temp,path)){
+   trialFileMessage="SD COPY NOT VERIFIED";return false;
+  }
+ }
+ File f=SD_MMC.open(path,FILE_READ);
+ if(!f){trialFileMessage="CANNOT READ SD MODULE";return false;}
+ const bool exact=f.size()==nexus::trial::kSize&&
+  f.read(trialFileBytes,nexus::trial::kSize)==nexus::trial::kSize&&
+  memcmp(trialFileBytes,nexus::trial::bytes,nexus::trial::kSize)==0;
+ f.close();
+ if(!exact){trialFileMessage="SD MODULE NOT APPROVED";return false;}
+ trialFileChecked=true;trialFileMessage="SD MODULE VERIFIED";
+ return true;
+}
+void drawSdModules(){
+ using nexus::dock::TrialResult;
+ const auto result=nexus::dock::trialResult();
+ const bool active=nexus::dock::trialActive();
+ const bool canStart=trialFileChecked&&nexus::dock::trialAllowed();
+ panel(10,50,220,33,PANEL2);
+ label("< BACK",18,61,1,MUTED,PANEL2);label("SD MODULES",118,61,1,ACCENT,PANEL2);
+ panel(10,89,220,52,PANEL2);
+ label("ENSEMBLE",18,97,2,ACCENT,PANEL2);
+ label("ABI 2  /  11.5 KB",18,118,1,WHITE,PANEL2);
+ label(trialFileMessage,18,130,1,trialFileChecked?GREEN:MUTED,PANEL2);
+ panel(10,147,220,30,active?PANEL2:ACCENT);
+ label(trialFileChecked?"RECHECK SD":"PREPARE SD MODULE",28,158,1,active?MUTED:TFT_BLACK,active?PANEL2:ACCENT);
+ panel(10,183,220,43,PANEL2);
+ const char* status=result==TrialResult::Idle?
+   (nexus::dock::trialAllowed()?"FM1 READY FOR RAM TEST":"FM1 PREFLIGHT NOT READY"):
+   nexus::dock::trialStatus();
+ label(status,17,189,1,(result==TrialResult::RamPassed||result==TrialResult::Installed)?GREEN:WHITE,PANEL2);
+ if(active){
+  const unsigned progress=(nexus::dock::trialBytes()*100u)/nexus::trial::kSize;
+  ui.fillRect(18,206,204,5,BG);ui.fillRect(18,206,204u*progress/100u,5,ACCENT);
+  label(String(progress)+"%  KEEP BOTH DEVICES ON",18,215,1,MUTED,PANEL2);
+ }else{
+  label("FREE "+String(nexus::dock::flashFreeBytes()/1024)+" KB / BLOCK "+String(nexus::dock::flashLargestFreeBlock()/1024)+" KB",17,206,1,MUTED,PANEL2);
+ }
+ const bool ramPassed=result==TrialResult::RamPassed;
+ const bool installed=result==TrialResult::Installed;
+ const bool armed=trialInstallArmed&&millis()-trialArmedAt<10000u;
+ const char* action=active?"PLEASE WAIT":installed?"RETURN TO SYNTHS":
+   ramPassed?(armed?"CONFIRM INSTALL":"INSTALL ENSEMBLE"):"RAM TRANSFER TEST";
+ const bool enabled=!active&&(canStart||installed);
+ panel(10,231,220,34,enabled?(armed?AMBER:ACCENT):PANEL2);
+ label(action,22,240,1,enabled?TFT_BLACK:MUTED,enabled?(armed?AMBER:ACCENT):PANEL2);
+ if(armed)label("WRITES MODULE TO FM1 FLASH",22,253,1,TFT_BLACK,AMBER);
+ else if(!ramPassed&&!active&&!installed)label("NO MODULE FLASH WRITE",22,253,1,enabled?TFT_BLACK:MUTED,enabled?ACCENT:PANEL2);
+}
 void drawTests(){
  panel(10,54,220,42);label("HARDWARE CHECKS",20,68,2,WHITE);
  rowStatus(105,"LCD / BACKLIGHT",true,"Screen is drawing this page");
  rowStatus(147,"FT6336 TOUCH",touchBusSeen,"TAP FOR LIVE RAW / MAPPED DATA");
  rowStatus(189,"MICRO SD",sdTried&&sdReady,sdTried?sdMessage:"Use SD Card in Settings");
- rowStatus(231,"FM1 USB / READ-ONLY",nexus::usb::fm1Detected(),String(nexus::usb::statusText()));
+ rowStatus(231,"FM1 USB / RESIDENT",nexus::usb::fm1Detected(),String(nexus::usb::statusText()));
 }
 void drawTouchDiagnostics(){
  panel(10,50,220,38);label("< BACK",16,62,1,MUTED);label("LIVE TOUCH DATA",104,62,1,ACCENT);
@@ -1009,13 +1079,40 @@ void drawWifi(){
 void drawPage(){
  if(startupLogoActive)return;
  ui.fillScreen(BG);header();
- switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::NexusOS:drawNexusOS();break;case Page::SwapSelect:drawSwapSelect();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::MidiSettings:drawMidiSettings();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::Recovery:drawRecovery();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;case Page::TouchDiag:drawTouchDiagnostics();break;}
+ switch(page){case Page::Home:drawHome();break;case Page::Dock:drawDock();break;case Page::NexusOS:drawNexusOS();break;case Page::SdModules:drawSdModules();break;case Page::SwapSelect:drawSwapSelect();break;case Page::Swap:drawSwap();break;case Page::Tests:drawTests();break;case Page::SD:drawSD();break;case Page::Hub:drawHub();break;case Page::HubDetail:drawHubDetail();break;case Page::XY:drawXY();break;case Page::Music:drawMusic();break;case Page::MidiSettings:drawMidiSettings();break;case Page::Settings:drawSettings();break;case Page::Wifi:drawWifi();break;case Page::Display:drawDisplay();break;case Page::Appearance:drawAppearance();break;case Page::Startup:drawStartup();break;case Page::UsbSettings:drawUsbSettings();break;case Page::Recovery:drawRecovery();break;case Page::TouchCal:drawTouchCal();break;case Page::Update:drawUpdate();break;case Page::Network:drawNetwork();break;case Page::TouchDiag:drawTouchDiagnostics();break;}
  nav();Serial.printf("[NEXUS] page=%s\n",pageName(page));
 }
 void onTap(int x,int y){
- if(y>=NAV_TOUCH_Y){int navX=constrain(x,0,SW-1);int i=navX/40;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};if(i>=0&&i<6){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
+ if(nexus::dock::trialActive())return;
+ if(y>=NAV_TOUCH_Y){trialInstallArmed=false;int navX=constrain(x,0,SW-1);int i=navX/40;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};if(i>=0&&i<6){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
+ if(page==Page::SdModules){
+  if(y<88){trialInstallArmed=false;page=Page::NexusOS;drawPage();return;}
+  if(y>=147&&y<177){
+   trialInstallArmed=false;loadTrialModule(true);drawPage();return;
+  }
+  if(y>=231&&y<266){
+   using nexus::dock::TrialResult;
+   if(nexus::dock::trialResult()==TrialResult::Installed){
+    trialInstallArmed=false;page=Page::NexusOS;nexusModulePage=0;drawPage();return;
+   }
+   if(!trialFileChecked||!nexus::dock::trialAllowed()){drawPage();return;}
+   const bool install=nexus::dock::trialResult()==TrialResult::RamPassed;
+   if(install&&(!trialInstallArmed||millis()-trialArmedAt>=10000u)){
+    trialInstallArmed=true;trialArmedAt=millis();drawPage();return;
+   }
+   trialInstallArmed=false;
+   if(loadTrialModule(false)&&!nexus::dock::startTrial(trialFileBytes,nexus::trial::kSize,install))
+    trialFileMessage="TRANSFER REFUSED";
+   drawPage();return;
+  }
+  return;
+ }
  if(page==Page::NexusOS){
-  if(y<88){page=Page::Dock;drawPage();return;}
+  if(y<88){
+   if(x>=140){page=Page::SdModules;trialInstallArmed=false;loadTrialModule(false);}
+   else page=Page::Dock;
+   drawPage();return;
+  }
   if(y>=130&&y<240){
    const uint8_t row=static_cast<uint8_t>((y-130)/22);
    const uint8_t pos=static_cast<uint8_t>(nexusModulePage*5u+row);
@@ -1383,19 +1480,24 @@ void loop(){
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
  static nexus::usb::State lastUsbUiState = nexus::usb::State::Waiting;
  static String lastDockUiStatus = "";
- nexus::dock::setMonitoring(page==Page::NexusOS);
+ nexus::dock::setMonitoring(page==Page::NexusOS||page==Page::SdModules);
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
  if(page==Page::MidiSettings && millis()-lastMidiUiRefresh>=250){
   lastMidiUiRefresh=millis(); const uint32_t rx=nexus::usb::midiRxEventCount();
   if(rx!=lastMidiRxShown){lastMidiRxShown=rx;drawPage();}
  }
- const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName()) + String(nexus::dock::statusText()) + String(nexus::dock::moduleCount()) + "/" + String(nexus::dock::activeModuleIndex()) + "/" + String(nexus::dock::switchResult());
+ const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName()) + String(nexus::dock::statusText()) + String(nexus::dock::moduleCount()) + "/" + String(nexus::dock::activeModuleIndex()) + "/" + String(nexus::dock::switchResult()) + "/" + String(nexus::dock::trialStatus()) + "/" + String(nexus::dock::trialBytes()/1024u);
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
-  if(page==Page::Home || page==Page::Dock || page==Page::NexusOS || page==Page::Tests) drawPage();
+  if(page==Page::Home || page==Page::Dock || page==Page::NexusOS || page==Page::SdModules || page==Page::Tests) {trialInstallArmed=false;drawPage();}
  }
- if((page==Page::Dock || page==Page::NexusOS || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){ lastDockUiStatus = currentDockUiStatus; drawPage(); }
+ if((page==Page::Dock || page==Page::NexusOS || page==Page::SdModules || page==Page::Tests || page==Page::Home) && currentDockUiStatus != lastDockUiStatus){
+  lastDockUiStatus = currentDockUiStatus;
+  if(nexus::dock::trialResult()!=nexus::dock::TrialResult::RamPassed)trialInstallArmed=false;
+  drawPage();
+ }
+ if(page==Page::SdModules&&trialInstallArmed&&millis()-trialArmedAt>=10000u){trialInstallArmed=false;drawPage();}
  wifiService.poll();
  // Auto-fetch once per boot/session when the online catalogue has not yet
  // been attempted. A failed response must not trigger an endless 15-second
