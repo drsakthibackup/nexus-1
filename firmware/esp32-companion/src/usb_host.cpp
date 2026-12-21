@@ -215,6 +215,18 @@ void onMidiUnmount(uint8_t index) {
   updateMidiState();
 }
 
+// First non-destructive ROM transport probe. TinyUSB owns the BOT endpoints.
+alignas(64) static scsi_inquiry_resp_t romInquiry{};
+static bool romInquiryDone(uint8_t addr,const tuh_msc_complete_data_t* result) {
+  uint16_t vid=0,pid=0;
+  if(!tuh_vid_pid_get(addr,&vid,&pid)||vid!=0x4C4A||pid!=0x8057)return true;
+  if(result && result->csw && result->csw->status==0 && result->csw->data_residue==0)
+    setState(State::Fm1RomFound,"FM1 ROM INQUIRY OK");
+  else
+    setState(State::Fm1RomFound,"FM1 ROM INQUIRY FAILED");
+  return true;
+}
+
 void onMscMount(uint8_t deviceAddress) {
   uint16_t vid = 0, pid = 0;
   massStoragePresent = true;
@@ -225,6 +237,11 @@ void onMscMount(uint8_t deviceAddress) {
                   vid == 0x4C4A && pid == 0x8057;
   setState(fm1RomPresent ? State::Fm1RomFound : State::MassStorageFound,
            fm1RomPresent ? "FM1 ROM BOOTLOADER" : "USB MASS STORAGE");
+  if(fm1RomPresent){
+    memset(&romInquiry,0,sizeof(romInquiry));
+    if(!tuh_msc_inquiry(deviceAddress,0,&romInquiry,romInquiryDone,0))
+      setState(State::Fm1RomFound,"FM1 ROM INQUIRY BUSY");
+  }
 }
 
 void onMscUnmount(uint8_t deviceAddress) {
