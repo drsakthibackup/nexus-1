@@ -97,6 +97,10 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -pthread -Ifirmware/esp32-companion/tests/session_fakes -Ifirmware/esp32-companion/src -Ishared/protocol firmware/esp32-companion/src/fm1dock_session.cpp firmware/esp32-companion/src/nexus_trial_asset.cpp firmware/esp32-companion/tests/fm1dock_session_test.cpp -o /tmp/nexus-fm1-session-test
           /tmp/nexus-fm1-session-test
+      - name: Test SD module staging recovery
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/src firmware/esp32-companion/src/nexus_trial_asset.cpp firmware/esp32-companion/tests/nexus_trial_sd_test.cpp -o /tmp/nexus-trial-sd-test
+          /tmp/nexus-trial-sd-test
       - name: Verify pinned resident module fixture
         run: |
           python - <<'PY'
@@ -183,7 +187,7 @@ jobs:
               "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
               "size": len(data),
               "sha256": hashlib.sha256(data).hexdigest(),
-              "notes": "NEXUS OS first SD resident module trial: verified ENSEMBLE, RAM rehearsal, separate confirmed install. Standalone firmware files are not swappable."
+              "notes": "NEXUS OS SD module staging recovery: recover ENSEMBLE without removing the card, verify SD bytes, then RAM rehearsal and separate confirmed install."
           }
           payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)

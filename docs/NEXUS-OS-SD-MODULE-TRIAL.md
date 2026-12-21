@@ -47,3 +47,7 @@ wrong-offset abort, missing acknowledgement, capacity refusal, no commit
 during rehearsal, disconnect invalidation, explicit single commit, uncertain
 commit timeouts, and three-module readback. CI compiles the companion;
 physical SD transfer, module installation and audio remain untested.
+
+## On-device SD recovery
+
+If PREPARE SD MODULE previously left `ensemble.part`, the companion now checks the exact bytes on every read. An explicit PREPARE tap reuses a valid stage or replaces only the app-owned incomplete staging file; other SD files and any pre-existing final `.dock` are preserved. If FAT rename fails, a fully verified `.part` file can serve as the SD source for the trial, and is rechecked before transfer. Partial writes and reads are handled in bounded chunks. No computer or SD reader is needed. The RAM rehearsal and separate install confirmation remain unchanged.

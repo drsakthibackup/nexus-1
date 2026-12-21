@@ -14,6 +14,7 @@
 #include "ota_update.h"
 #include "nexus_splash.h"
 #include "nexus_trial_asset.h"
+#include "nexus_trial_sd.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <algorithm>
@@ -596,40 +597,24 @@ bool loadTrialModule(bool prepare){
  }
  if(!sdReady)checkSD();
  if(!sdReady){trialFileMessage="SD CARD NOT READY";return false;}
- const char* path=nexus::trial::kPath;
- if(!SD_MMC.exists(path)){
-  if(!prepare){trialFileMessage="TEST MODULE MISSING";return false;}
-  if((!SD_MMC.exists("/nexus")&&!SD_MMC.mkdir("/nexus"))||
-     (!SD_MMC.exists("/nexus/modules")&&!SD_MMC.mkdir("/nexus/modules"))){
-   trialFileMessage="CANNOT CREATE SD FOLDER";return false;
-  }
-  const char* temp="/nexus/modules/ensemble.part";
-  if(SD_MMC.exists(temp)){trialFileMessage="REMOVE OLD ensemble.part";return false;}
-  File f=SD_MMC.open(temp,FILE_WRITE);
-  if(!f){trialFileMessage="CANNOT OPEN SD FILE";return false;}
-  const size_t written=f.write(nexus::trial::bytes,nexus::trial::kSize);f.close();
-  if(written!=nexus::trial::kSize){
-   trialFileMessage="SD COPY INCOMPLETE";return false;
-  }
-  // Verify the temporary copy from the actual SD before promoting it.
-  File check=SD_MMC.open(temp,FILE_READ);
-  const bool exact=check&&check.size()==nexus::trial::kSize&&
-   check.read(trialFileBytes,nexus::trial::kSize)==nexus::trial::kSize&&
-   memcmp(trialFileBytes,nexus::trial::bytes,nexus::trial::kSize)==0;
-  if(check)check.close();
-  if(!exact||SD_MMC.exists(path)||!SD_MMC.rename(temp,path)){
-   trialFileMessage="SD COPY NOT VERIFIED";return false;
-  }
+ using nexus::trial::SdResult;
+ const auto result=nexus::trial::prepareSd(SD_MMC,prepare,trialFileBytes);
+ trialFileChecked=nexus::trial::sdVerified(result);
+ switch(result){
+ case SdResult::Verified:
+ case SdResult::VerifiedStaged:trialFileMessage="SD MODULE VERIFIED";break;
+ case SdResult::Missing:trialFileMessage="TEST MODULE MISSING";break;
+ case SdResult::InvalidFinal:trialFileMessage="PREPARE VERIFIED COPY";break;
+ case SdResult::InvalidStage:trialFileMessage="PREPARE TO RECOVER SD";break;
+ case SdResult::FolderError:trialFileMessage="CANNOT CREATE SD FOLDER";break;
+ case SdResult::StageBlocked:trialFileMessage="SD STAGING FILE BLOCKED";break;
+ case SdResult::CopyOpen:trialFileMessage="CANNOT OPEN SD FILE";break;
+ case SdResult::CopyIncomplete:trialFileMessage="SD COPY INCOMPLETE";break;
+ case SdResult::CopyMismatch:trialFileMessage="SD READBACK FAILED";break;
  }
- File f=SD_MMC.open(path,FILE_READ);
- if(!f){trialFileMessage="CANNOT READ SD MODULE";return false;}
- const bool exact=f.size()==nexus::trial::kSize&&
-  f.read(trialFileBytes,nexus::trial::kSize)==nexus::trial::kSize&&
-  memcmp(trialFileBytes,nexus::trial::bytes,nexus::trial::kSize)==0;
- f.close();
- if(!exact){trialFileMessage="SD MODULE NOT APPROVED";return false;}
- trialFileChecked=true;trialFileMessage="SD MODULE VERIFIED";
- return true;
+ Serial.printf("[NEXUS][SD MODULE] result=%u staged=%d\n",
+  static_cast<unsigned>(result),result==SdResult::VerifiedStaged);
+ return trialFileChecked;
 }
 void drawSdModules(){
  using nexus::dock::TrialResult;
