@@ -5,6 +5,7 @@
 #include <TFT_eSPI.h>
 #include "hub_wifi.h"
 #include "usb_host.h"
+#include "fm1_install_staging.h"
 #include <WiFi.h>
 #include <vector>
 
@@ -53,6 +54,8 @@ uint64_t sdTotal=0, sdUsed=0;
 struct LocalFirmware { String path; String name; uint32_t bytes=0; };
 std::vector<LocalFirmware> localFirmwares;
 String hubMessage="SD library not scanned";
+int selectedFirmware=-1;
+nexus::install::Inspection selectedInspection;
 
 bool isFirmwareFile(const String& name) {
  String lower=name; lower.toLowerCase();
@@ -73,6 +76,7 @@ void scanFirmwareDirectory(const char* directory) {
 }
 void scanFirmwareLibrary() {
  localFirmwares.clear();
+ selectedFirmware=-1;
  if(!sdReady) { hubMessage="Mount SD card first"; return; }
  scanFirmwareDirectory("/");
  scanFirmwareDirectory("/firmware");
@@ -160,6 +164,23 @@ void drawTests(){
  rowStatus(231,"FM1 USB / MIDI",nexus::usb::fm1Connected(),String(nexus::usb::statusText())+" "+nexus::usb::deviceName());
 }
 void drawHub(){
+ if(selectedFirmware>=0 && selectedFirmware<(int)localFirmwares.size()){
+  const auto &f=localFirmwares[selectedFirmware];
+  panel(10,50,220,36);label("PACKAGE DETAILS",18,61,2,WHITE);
+  panel(10,94,220,52,PANEL2);
+  String name=f.name;if(name.length()>18)name=name.substring(0,18);
+  label(name,16,102,1,WHITE,PANEL2);
+  panel(177,118,49,22,PANEL);label("INSTALL",180,125,1,AMBER);
+  label("LOCKED",16,125,1,AMBER,PANEL2);
+  panel(10,152,220,104);
+  label("Size: "+String(f.bytes)+" bytes",16,164,1,WHITE);
+  label("CRC32: "+String(selectedInspection.crc32,HEX),16,184,1,MUTED);
+  label("SD checked: "+String(selectedInspection.status==nexus::install::Status::ReadyForProtocol?"YES":"NO"),16,204,1,MUTED);
+  label("FM1 transfer: NOT VERIFIED",16,224,1,AMBER);
+  label("BACK",18,261,1,ACCENT,BG);
+  return;
+ }
+
  panel(10,50,220,32);label("FIRMWARE HUB",18,60,2,WHITE);
  label(sdReady?"SD LIBRARY":"SD NOT MOUNTED",18,87,1,sdReady?GREEN:AMBER);
  if(!sdReady){panel(10,105,220,62);label("Mount the card to scan",22,122,1,MUTED);label("real FM1 packages.",22,141,1,MUTED);}
@@ -304,6 +325,19 @@ void onTap(int x,int y){
   if(y<145){page=Page::Settings;drawPage();return;}
   if(y<188){page=Page::XY;drawPage();return;}
   page=Page::Hub;if(!sdTried)checkSD();scanFirmwareLibrary();drawPage();return;
+ }
+ if(page==Page::Hub&&selectedFirmware>=0){
+  if(y>=250){selectedFirmware=-1;drawPage();return;}
+  if(y>=112&&y<=145){hubMessage="INSTALL locked: stock FM1 protocol unverified";drawPage();return;}
+  return;
+ }
+ if(page==Page::Hub&&y>=103&&y<248){
+  int idx=(y-103)/29;
+  if(idx>=0&&idx<(int)localFirmwares.size()&&idx<5){
+   selectedFirmware=idx;
+   selectedInspection=nexus::install::inspect(localFirmwares[idx].path,localFirmwares[idx].bytes);
+   drawPage();return;
+  }
  }
  if(page==Page::Hub&&y>=245){if(!sdTried)checkSD();scanFirmwareLibrary();drawPage();return;}
  if(page==Page::Settings){
