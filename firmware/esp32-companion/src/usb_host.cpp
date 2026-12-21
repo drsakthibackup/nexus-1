@@ -11,6 +11,7 @@
 #include <string.h>
 #include "fm1dock_session.h"
 #include "fm1_os_update.h"
+#include "fm1_stock_install.h"
 
 #ifndef BOARD_TUH_RHPORT
 #define BOARD_TUH_RHPORT 0
@@ -85,7 +86,7 @@ void productStringDone(tuh_xfer_t* transfer) {
   }
   fm1Present[index] = containsFm1(name);
   setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
-  if (fm1Present[index] && !updateLoader[index]) {
+  if (fm1Present[index] && !updateLoader[index] && !nexus::fm1stock::ownsMidi()) {
     // Start the read-only fm1-dock HELLO/INFO handshake only after the
     // product descriptor matches. This does not authorize any write command.
     // The FM1 skips its splash on incoming traffic. Only the initial
@@ -140,8 +141,9 @@ bool requestHost() {
 void poll() {
   // The resident-host session is independent of USB-host startup; it is idle
   // until productStringDone identifies a compatible FM1 MIDI device.
-  if (!nexus::fm1os::ownsMidi()) nexus::dock::poll();
+  if (!nexus::fm1os::ownsMidi() && !nexus::fm1stock::ownsMidi()) nexus::dock::poll();
   nexus::fm1os::poll();
+  nexus::fm1stock::poll();
   if (!hostRequested || hostStarted || currentState == State::Error ||
       millis() < HOST_START_DELAY_MS) return;
   setState(State::Starting);
@@ -199,6 +201,8 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
   updateLoader[index]=currentVid==0x1209 && currentPid==2;
   nexus::fm1os::attach(index,routed?currentVid:0,routed?currentPid:0,
                       {bus.rhport,bus.hub_addr,bus.hub_port});
+  nexus::fm1stock::attach(index,routed?currentVid:0,routed?currentPid:0,
+                         {bus.rhport,bus.hub_addr,bus.hub_port});
   setState(State::MidiFound, "USB MIDI");
   memset(productStrings[index], 0, sizeof(productStrings[index]));
   if (!tuh_descriptor_get_product_string(deviceAddress, 0x0409, productStrings[index],
@@ -209,6 +213,7 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
 void onMidiUnmount(uint8_t index) {
   if (index >= CFG_TUH_MIDI) return;
   nexus::fm1os::detach(index);
+  nexus::fm1stock::detach(index);
   nexus::dock::end(index);
   midiPresent[index] = false;
   fm1Present[index] = false;
@@ -252,7 +257,8 @@ void tuh_midi_rx_cb(uint8_t index, uint32_t) {
   if (index >= CFG_TUH_MIDI) return;
   uint8_t packets[64];
   while (uint32_t n = tuh_midi_packet_read_n(index, packets, sizeof(packets))) {
-    if (!nexus::fm1os::receive(index, packets, n))
+    if (!nexus::fm1stock::receive(index, packets, n) &&
+        !nexus::fm1os::receive(index, packets, n))
       nexus::dock::onMidiPackets(index, packets, n);
     for (uint32_t i = 0; i + 3 < n; i += 4) {
       const uint8_t cin = packets[i] & 0x0F;
