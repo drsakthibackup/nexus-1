@@ -1344,7 +1344,9 @@ void onTap(int x,int y){
     const bool queued=!firmwareHub.busy()&&firmwareHub.download(selectedHubEntry);
     Serial.printf("[NEXUS][FM1] INSTALL staging: save package to SD %s\\n",queued?"queued":"unavailable");
    }else if(nexus::usb::state()==nexus::usb::State::Fm1RomFound){
-    fm1InstallUi=Fm1InstallUi::RomReady;
+    // VID/PID detection alone is not a successful ROM inquiry.
+    const bool inquiryOk=String(nexus::usb::deviceName()).indexOf("INQUIRY OK")>=0;
+    fm1InstallUi=inquiryOk?Fm1InstallUi::RomReady:Fm1InstallUi::Failed;
     Serial.printf("[NEXUS][FM1] ROM detected (not installed): %s (%lu bytes); loader/write/readback unavailable\\n",
       selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize));
    }else if(!nexus::usb::fm1Connected()){
