@@ -749,7 +749,9 @@ void drawHubDetail(){
  panel(10,50,220,38);
  String title=selectedSdFirmwarePath.length()?selectedSdFirmwarePath.substring(selectedSdFirmwarePath.lastIndexOf('/')+1):selectedHubEntry.name;
  if(title.length()>25)title=title.substring(0,25);
+ if(title.length()>17)title=title.substring(0,17);
  label(title,16,62,1,ACCENT);
+ panel(174,55,56,25,PANEL2);label("INSTALL",178,64,1,AMBER,PANEL2);
  int y=96;
  auto info=[&](const String& key,const String& value){
   if(value.isEmpty()||y>214)return;
@@ -1298,6 +1300,10 @@ void onTap(int x,int y){
   }
  }
  if(page==Page::HubDetail){
+  if(y>=52&&y<86&&x>=170){
+   Serial.println("[NEXUS][FM1] INSTALL requested: stock bootloader writer not implemented");
+   drawPage();return;
+  }
   // Use a generous hit box: the FT6336 reports a few pixels of variation
   // around the rendered validation row in portrait mode.
   if(selectedSdFirmwarePath.length()&&y>=210&&y<250){
