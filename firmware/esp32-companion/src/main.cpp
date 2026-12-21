@@ -748,8 +748,12 @@ void drawHub(){
 void drawHubDetail(){
  panel(10,50,220,38);
  String title=selectedSdFirmwarePath.length()?selectedSdFirmwarePath.substring(selectedSdFirmwarePath.lastIndexOf('/')+1):selectedHubEntry.name;
- if(title.length()>25)title=title.substring(0,25);
- label(title,16,62,1,ACCENT);
+ if(title.length()>23)title=title.substring(0,20)+"...";
+ label(title,16,66,1,ACCENT);
+ // Stock packages can be validated here, but there is no stock firmware writer.
+ panel(162,54,64,30,PANEL2);
+ label("INSTALL",173,60,1,MUTED,PANEL2);
+ label("LOCKED",176,71,1,AMBER,PANEL2);
  int y=96;
  auto info=[&](const String& key,const String& value){
   if(value.isEmpty()||y>214)return;
@@ -781,8 +785,10 @@ void drawHubDetail(){
   if(status.length()>35)status=status.substring(0,35);
   label(status,16,218,1,firmwareHub.state()==nexus::hub::HubState::Failed?AMBER:MUTED,BG);
  }
- panel(10,224,220,20,PANEL);
- label(selectedSdFirmwarePath.length()?"VALIDATE PACKAGE":"FLASH FM1  •  LOCKED",18,230,1,selectedSdFirmwarePath.length()?ACCENT:AMBER,PANEL);
+ if(selectedSdFirmwarePath.length()){
+  panel(10,224,220,20,PANEL);
+  label("VALIDATE PACKAGE",18,230,1,ACCENT,PANEL);
+ }
  panel(10,250,68,22,PANEL2);label("BACK",29,257,1,ACCENT,PANEL2);
  if(selectedSdFirmwarePath.length()){
   panel(86,250,144,22,sdDeleteArmed?AMBER:PANEL2);
