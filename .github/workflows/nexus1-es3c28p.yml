@@ -144,6 +144,10 @@ jobs:
         run: |
           c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/tests/fakes -Ifirmware/esp32-companion/src firmware/esp32-companion/src/fm1_package_validator.cpp firmware/esp32-companion/tests/fm1_package_validator_test.cpp -o /tmp/nexus1-fm1-package-test
           /tmp/nexus1-fm1-package-test
+      - name: Run stock FM1 write-plan preflight tests
+        run: |
+          c++ -std=c++17 -Wall -Wextra -Werror -Ifirmware/esp32-companion/src firmware/esp32-companion/tests/fm1_stock_write_plan_test.cpp -o /tmp/nexus1-fm1-write-plan-test
+          /tmp/nexus1-fm1-write-plan-test
       - uses: actions/cache@v4
         with:
           path: ~/.platformio
@@ -224,7 +228,7 @@ jobs:
               "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
               "size": len(data),
               "sha256": hashlib.sha256(data).hexdigest(),
-              "notes": "FM1 SD firmware INSTALL now requests the genuine FM1 ROM bootloader and verifies ROM USB-MSC inquiry. Flash erase/write remains disabled in this milestone."
+              "notes": "FM1 installer preflight now builds and CRC-verifies an exact SD-backed section plan. Flash erase/write remains locked pending physical flash-map authorization."
           }
           payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)
