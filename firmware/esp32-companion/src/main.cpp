@@ -13,6 +13,7 @@
 #include "hub_service.h"
 #include "ota_update.h"
 #include "fm1_os_update.h"
+#include "fm1_stock_install.h"
 #include "nexus_splash.h"
 #include "nexus_trial_asset.h"
 #include "nexus_trial_sd.h"
@@ -752,19 +753,9 @@ void drawHub(){
  panel(125,254,105,20,PANEL2);label(hubShowSd?"ONLINE HUB":"SD CARD",148,260,1,WHITE,PANEL2);
 }
 String fm1InstallStatusLine(){
- switch(fm1InstallUi){
-  case Fm1InstallUi::NeedsFm1:return "CONNECT ONE FM1 - TAP INSTALL";
-  case Fm1InstallUi::EnteringRom:return "STEP 1/4 - ENTERING FM1 ROM";
-  case Fm1InstallUi::WaitingRom:return "STEP 1/4 - WAITING FOR ROM USB";
-  case Fm1InstallUi::RomReady:{
-   String detail=nexus::usb::deviceName();
-   if(detail.indexOf("INQUIRY OK")>=0)return "STEP 1/4 OK - LOADER NOT READY";
-   if(detail.indexOf("INQUIRY FAILED")>=0)return "ROM INQUIRY FAILED - RETRY";
-   return "STEP 1/4 - FM1 ROM DETECTED";
-  }
-  case Fm1InstallUi::Failed:return "ROM INQUIRY FAILED / TIMEOUT";
-  default:return "READY - TAP INSTALL";
- }
+ const auto stage=nexus::fm1install::stage();
+ if(stage!=nexus::fm1install::Stage::Idle)return String(nexus::fm1install::status());
+ return "READY - TAP INSTALL";
 }
 void drawHubDetail(){
  panel(10,50,220,38);
@@ -772,10 +763,13 @@ void drawHubDetail(){
  if(title.length()>25)title=title.substring(0,25);
  if(title.length()>17)title=title.substring(0,17);
  label(title,16,62,1,ACCENT);
- String installAction=fm1InstallUi==Fm1InstallUi::RomReady?"ROM OK":
-   (fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom)?"WAIT...":"INSTALL";
- const uint16_t installPanel=fm1InstallUi==Fm1InstallUi::RomReady?GREEN:
-   (fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom)?AMBER:PANEL2;
+ const auto installStage=nexus::fm1install::stage();
+ const bool installBusy=nexus::fm1install::busy();
+ String installAction=installBusy?(String(nexus::fm1install::progress())+"%"):
+   installStage==nexus::fm1install::Stage::Complete?"DONE":
+   installStage==nexus::fm1install::Stage::Error?"RETRY":"INSTALL";
+ const uint16_t installPanel=installStage==nexus::fm1install::Stage::Complete?GREEN:
+   installBusy?AMBER:PANEL2;
  panel(174,55,56,25,installPanel);
  label(installAction,178,64,1,installPanel==PANEL2?AMBER:TFT_BLACK,installPanel);
  int y=96;
@@ -810,12 +804,13 @@ void drawHubDetail(){
   label(status,16,218,1,firmwareHub.state()==nexus::hub::HubState::Failed?AMBER:MUTED,BG);
  }
  if(selectedSdFirmwarePath.length()){
-  const bool romReady=fm1InstallUi==Fm1InstallUi::RomReady;
-  const bool active=fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom;
-  const uint16_t statePanel=romReady?0x1A64:(active?AMBER:PANEL);
+  const auto liveStage=nexus::fm1install::stage();
+  const bool active=nexus::fm1install::busy();
+  const bool complete=liveStage==nexus::fm1install::Stage::Complete;
+  const uint16_t statePanel=complete?0x1A64:(active?AMBER:PANEL);
   String installStatus=fm1InstallStatusLine();if(installStatus.length()>34)installStatus=installStatus.substring(0,34);
   panel(10,224,220,20,statePanel);
-  label(installStatus,16,230,1,active?TFT_BLACK:(romReady?GREEN:ACCENT),statePanel);
+  label(installStatus,16,230,1,active?TFT_BLACK:(complete?GREEN:(liveStage==nexus::fm1install::Stage::Error?AMBER:ACCENT)),statePanel);
  }else{
   panel(10,224,220,20,PANEL);
   label("SAVE TO SD BEFORE INSTALL",18,230,1,AMBER,PANEL);
@@ -1286,6 +1281,7 @@ void onTap(int x,int y){
    const uint16_t index=hubScrollIndex+static_cast<uint16_t>((y-132)/22);
    if(index<swapFirmwareFiles.size()){
     selectedSdFirmwarePath=swapFirmwareFiles[index];
+    nexus::fm1install::close();
     fm1InstallUi=Fm1InstallUi::Idle;fm1InstallStartedAt=0;
     selectedSdFirmwareProduct="";selectedSdFirmwareSize=0;
     selectedSdValidationAttempted=false;selectedSdValidation=nexus::fm1pkg::ValidationResult{};
@@ -1312,6 +1308,7 @@ void onTap(int x,int y){
    const uint16_t count=hubShowSd?static_cast<uint16_t>(sdFirmwareFiles.size()):firmwareHub.entryCount();
    if(index<count){
     selectedSdFirmwarePath="";
+    nexus::fm1install::close();
     fm1InstallUi=Fm1InstallUi::Idle;fm1InstallStartedAt=0;
     if(hubShowSd){
      selectedSdFirmwarePath=sdFirmwareFiles[index];
@@ -1338,27 +1335,16 @@ void onTap(int x,int y){
  }
  if(page==Page::HubDetail){
   if(y>=52&&y<86&&x>=170){
-   // A Hub package must first be saved to SD: flashing cannot stream
-   // directly from the online catalogue. Never claim a flash succeeded.
+   // Online packages are first verified and saved to SD. A local package is
+   // revalidated, then the INSTALL button runs the complete stock M-UPGRADE
+   // flow: verify -> OTA loader -> write -> reboot -> identity confirmation.
    if(!selectedSdFirmwarePath.length()){
     const bool queued=!firmwareHub.busy()&&firmwareHub.download(selectedHubEntry);
     Serial.printf("[NEXUS][FM1] INSTALL staging: save package to SD %s\\n",queued?"queued":"unavailable");
-   }else if(nexus::usb::state()==nexus::usb::State::Fm1RomFound){
-    // VID/PID detection alone is not a successful ROM inquiry.
-    const bool inquiryOk=nexus::usb::fm1RomInquiryOk();
-    fm1InstallUi=inquiryOk?Fm1InstallUi::RomReady:Fm1InstallUi::Failed;
-    Serial.printf("[NEXUS][FM1] ROM detected (not installed): %s (%lu bytes); loader/write/readback unavailable\\n",
-      selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize));
-   }else if(!nexus::usb::fm1Connected()){
-    fm1InstallUi=Fm1InstallUi::NeedsFm1;
-    Serial.println("[NEXUS][FM1] INSTALL waiting: connect one FM1 in MIDI mode");
-   }else{
-    const bool requested=nexus::usb::requestFm1Bootloader();
-    fm1InstallUi=requested?Fm1InstallUi::EnteringRom:Fm1InstallUi::Failed;
-    fm1InstallStartedAt=requested?millis():0;
-    Serial.printf("[NEXUS][FM1] INSTALL source: %s (%lu bytes); enter ROM %s\\n",
-      selectedSdFirmwarePath.c_str(),static_cast<unsigned long>(selectedSdFirmwareSize),
-      requested?"requested":"refused");
+   }else if(!nexus::fm1install::busy()){
+    const bool started=nexus::fm1install::start(selectedSdFirmwarePath.c_str());
+    Serial.printf("[NEXUS][FM1] real firmware install %s: %s\\n",
+                  started?"started":"refused",nexus::fm1install::status());
    }
    drawPage();return;
   }
@@ -1603,33 +1589,19 @@ void loop(){
  nexus::dock::setMonitoring(page==Page::NexusOS||page==Page::SdModules);
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
- bool fm1InstallUiChanged=false;
- if(fm1InstallUi==Fm1InstallUi::EnteringRom||fm1InstallUi==Fm1InstallUi::WaitingRom){
-  if(currentUsbUiState==nexus::usb::State::Fm1RomFound){
-   const String romStatus=nexus::usb::deviceName();
-   if(nexus::usb::fm1RomInquiryOk()){
-    fm1InstallUi=Fm1InstallUi::RomReady;fm1InstallUiChanged=true;
-   }else if(romStatus.indexOf("INQUIRY FAILED")>=0){
-    fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
-   }else if(fm1InstallUi!=Fm1InstallUi::WaitingRom){
-    fm1InstallUi=Fm1InstallUi::WaitingRom;fm1InstallUiChanged=true;
-   }
-  }else if(fm1InstallUi==Fm1InstallUi::EnteringRom &&
-           currentUsbUiState!=nexus::usb::State::Fm1Found){
-   fm1InstallUi=Fm1InstallUi::WaitingRom;fm1InstallUiChanged=true;
-  }
-  if(fm1InstallStartedAt && millis()-fm1InstallStartedAt>15000u &&
-     fm1InstallUi!=Fm1InstallUi::RomReady){
-   fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
-  }
+ static auto previousStockStage=nexus::fm1install::Stage::Idle;
+ static int previousStockProgress=-1;
+ const auto stockStage=nexus::fm1install::stage();
+ const int stockProgress=int(nexus::fm1install::progress());
+ if(stockStage!=previousStockStage||stockProgress!=previousStockProgress){
+  previousStockStage=stockStage;previousStockProgress=stockProgress;
+  if(page==Page::HubDetail)drawPage();
  }
- // ROM can disappear during USB re-enumeration or cable removal.
- // Never leave a stale green ROM OK indicator after the device is gone.
- if(fm1InstallUi==Fm1InstallUi::RomReady &&
-    currentUsbUiState!=nexus::usb::State::Fm1RomFound){
-  fm1InstallUi=Fm1InstallUi::Failed;fm1InstallUiChanged=true;
+ if(nexus::fm1install::busy()){
+  // Keep the USB updater serviced continuously. Do not allow SD catalogue,
+  // Wi-Fi, touch or another write job to interrupt an FM1 installation.
+  wasDown=true;lastTap=millis();lastUsbUiState=currentUsbUiState;delay(1);return;
  }
- if(fm1InstallUiChanged&&page==Page::HubDetail)drawPage();
  if(page==Page::Fm1Update){
   static auto prior=nexus::fm1os::Step::Idle;
   static int previousProgress=-1;

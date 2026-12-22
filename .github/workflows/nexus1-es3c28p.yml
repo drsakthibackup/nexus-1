@@ -228,7 +228,7 @@ jobs:
               "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
               "size": len(data),
               "sha256": hashlib.sha256(data).hexdigest(),
-              "notes": "FM1 installer preflight now builds and CRC-verifies an exact SD-backed section plan. Flash erase/write remains locked pending physical flash-map authorization."
+              "notes": "INSTALL now runs the complete FM1 stock USB-MIDI updater from SD: package revalidation, device verify, OTA-loader handoff, firmware write, reboot and installed-identity confirmation."
           }
           payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)
