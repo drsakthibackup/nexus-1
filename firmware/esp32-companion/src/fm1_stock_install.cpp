@@ -8,6 +8,7 @@
 #include <SD_MMC.h>
 #include <tusb.h>
 #include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <strings.h>
 #include <mutex>
@@ -34,6 +35,7 @@ struct Link {
 };
 
 std::mutex lock;
+std::atomic<bool> romMounted{false};
 Endpoint devices[kMaxMidi]{};
 uint32_t epoch=0;
 uint8_t listener=kNone;
@@ -189,6 +191,7 @@ void candidate(uint8_t i,bool isFm1){
   std::lock_guard<std::mutex> guard(lock);
   if(i<kMaxMidi&&devices[i].present&&devices[i].candidate!=isFm1){devices[i].candidate=isFm1;changed();}
 }
+void romBootloader(bool present){romMounted.store(present);}
 void detach(uint8_t i){
   std::lock_guard<std::mutex> guard(lock);
   if(i<kMaxMidi&&devices[i].present){devices[i]={};changed();}
@@ -231,7 +234,12 @@ const char* installedIdentity(){return installed;}
 void poll(){
   if(!busy())return;
   const Link link=current();
-  if(state==Stage::WaitLoader||state==Stage::WaitApp){reenumerate(link);return;}
+  if(state==Stage::WaitLoader||state==Stage::WaitApp){
+    if(romMounted.load()){
+      fail("FM1 ROM BOOTLOADER DETECTED - NO MIDI LOADER");return;
+    }
+    reenumerate(link);return;
+  }
   if(link.epoch!=bound.epoch){fail("USB LINK CHANGED");return;}
   if(state==Stage::Verifying||state==Stage::Writing){
     if(millis()-lastFrame>180000u){fail("FM1 TRANSFER TIMEOUT");return;}
