@@ -228,7 +228,7 @@ jobs:
               "image_url": "https://drsakthibackup.github.io/nexus-1/firmware/nexus1-es3c28p-ota.bin",
               "size": len(data),
               "sha256": hashlib.sha256(data).hexdigest(),
-              "notes": "FM1 INSTALL fixes standard 20-marker package sizing before USB-MIDI verification and writing; regression-tested logical image size and interleave count."
+              "notes": "FM1 INSTALL recognizes the stock 1209:0002 update loader immediately after USB re-enumeration, then resumes the SD firmware transfer without waiting for a product-name descriptor."
           }
           payload = json.dumps(manifest, indent=2) + "\n"
           Path("site/ota-es3c28p.json").write_text(payload)

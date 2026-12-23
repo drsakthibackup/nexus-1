@@ -86,7 +86,10 @@ void productStringDone(tuh_xfer_t* transfer) {
     name[out] = 0;
     if (!out) strlcpy(name, "USB MIDI", sizeof(name));
   }
-  fm1Present[index] = containsFm1(name);
+  // The stock updater endpoint (1209:0002) is authoritative even when its
+  // optional USB product string is absent or arrives late. Never clear the
+  // candidate bit that onMidiMount assigned from this known loader identity.
+  fm1Present[index] = updateLoader[index] || containsFm1(name);
   nexus::fm1install::candidate(index,fm1Present[index]);
   setState(fm1Present[index] ? State::Fm1Found : State::MidiFound, name);
   if (fm1Present[index] && !updateLoader[index]) {
@@ -244,7 +247,13 @@ void onMidiMount(uint8_t index, uint8_t deviceAddress) {
                       {bus.rhport,bus.hub_addr,bus.hub_port});
   nexus::fm1install::attach(index,routed?currentVid:0,routed?currentPid:0,
                            {bus.rhport,bus.hub_addr,bus.hub_port});
-  setState(State::MidiFound, "USB MIDI");
+  // Loader re-enumeration is time-critical. Register the known stock updater
+  // immediately instead of waiting for an asynchronous product descriptor.
+  if(updateLoader[index]){
+    fm1Present[index]=true;
+    nexus::fm1install::candidate(index,true);
+    setState(State::Fm1Found,"FM1 UPDATE LOADER");
+  }else setState(State::MidiFound, "USB MIDI");
   memset(productStrings[index], 0, sizeof(productStrings[index]));
   if (!tuh_descriptor_get_product_string(deviceAddress, 0x0409, productStrings[index],
       sizeof(productStrings[index]), productStringDone, index))
