@@ -1,6 +1,15 @@
 #include "fm1dock_session.h"
 #include "nexus_trial_asset.h"
 #include <Arduino.h>
+#if __has_include(<esp_heap_caps.h>)
+#include <esp_heap_caps.h>
+#else
+#include <stdlib.h>
+#define MALLOC_CAP_SPIRAM 0
+#define MALLOC_CAP_INTERNAL 0
+#define MALLOC_CAP_8BIT 0
+static void* heap_caps_malloc(size_t size,int){return malloc(size);}
+#endif
 #include <string.h>
 #include <mutex>
 #include <tusb.h>
@@ -44,11 +53,14 @@ const char* outcome="";
 TrialResult trial=TrialResult::Idle;
 bool trialInstall=false,trialReadback=false,trialTransferOk=false,trialAck=false;
 uint8_t trialPrevious=0xFF;
-uint32_t trialOffset=0;
-uint8_t trialData[nexus::trial::kSize]{};
+uint8_t trialPreviousCount=0;
+uint32_t trialOffset=0,trialLength=0,trialCrc=0,trialVersion=0,trialImageSize=0;
+uint8_t* trialData=nullptr;
+char trialName[24]{};
 const char* trialDetail="SELECT SD MODULE";
 bool runningTrial(){return trial==TrialResult::Running;}
-void finishTrial(TrialResult r,const char* detail){trial=r;trialDetail=detail;trialReadback=false;}
+void releaseTrialData(){if(trialData){free(trialData);trialData=nullptr;}}
+void finishTrial(TrialResult r,const char* detail){releaseTrialData();trial=r;trialDetail=detail;trialReadback=false;}
 void writeU32(uint8_t* p,uint32_t v){
  for(unsigned i=0;i<4;i++)p[i]=static_cast<uint8_t>(v>>(8*i));
 }
@@ -112,30 +124,28 @@ bool activeListed(uint8_t index){
  for(uint8_t i=0;i<synthCount;i++)if(synths[i].index==index)return true;
  return false;
 }
-bool baselineReady(){
+bool baselineReady(uint32_t packageSize=0){
+ const uint32_t flashNeed=(packageSize+4095u)&~4095u;
  if(!listDone||hostBusy||proto!=1||abi!=2||strcmp(board,"FM-1")||
-    (strcmp(version,"NEXUS OS 0.1")&&strcmp(version,"NEXUS OS 0.2"))||maxFile<nexus::trial::kSize||
-    flashFree<nexus::trial::kFlashNeed||flashLargest<nexus::trial::kFlashNeed||
-    modules!=2||synthCount!=2||listEntries!=2)return false;
- bool sine=false,keys=false;
+    strncmp(version,"NEXUS OS ",9)||!modules||synthCount!=modules||listEntries!=modules||
+    (packageSize&&(maxFile<packageSize||flashFree<flashNeed||flashLargest<flashNeed)))return false;
+ bool sine=false;
  for(uint8_t i=0;i<synthCount;i++){
   const Module&m=synths[i];
   sine|=m.index==0&&m.kind==0&&m.state==0&&!strcmp(m.name,"SINE");
-  keys|=m.index==1&&m.kind==1&&m.state==0&&!strcmp(m.name,"KEYS");
  }
- return sine&&keys&&activeIndex<2;
+ return sine&&activeListed(activeIndex);
 }
 bool moduleInstalled(){
- if(hostBusy||!listDone||modules!=3||synthCount!=3||listEntries!=3)return false;
- bool sine=false,keys=false,ensemble=false;
+ if(hostBusy||!listDone||modules!=static_cast<uint8_t>(trialPreviousCount+1u)||
+    synthCount!=modules||listEntries!=modules)return false;
+ bool found=false;
  for(uint8_t i=0;i<synthCount;i++){
   const Module&m=synths[i];
-  sine|=m.kind==0&&m.state==0&&!strcmp(m.name,"SINE");
-  keys|=m.kind==1&&m.state==0&&!strcmp(m.name,"KEYS");
-  ensemble|=m.kind==2&&m.state==0&&m.index==activeIndex&&
-      m.version==nexus::trial::kVersion&&m.size==nexus::trial::kCodeDataSize&&!strcmp(m.name,nexus::trial::kName);
+  found|=m.kind==2&&m.state==0&&m.index==activeIndex&&
+      m.version==trialVersion&&m.size==trialImageSize&&!strcmp(m.name,trialName);
  }
- return sine&&keys&&ensemble;
+ return baselineReady()&&found;
 }
 void verifyTrial(){
  trialReadback=true;refresh();
@@ -144,18 +154,23 @@ void handleTrialList(){
  if(!runningTrial())return;
  if(trialReadback){
   if(trialInstall&&trialAck&&trialTransferOk&&moduleInstalled())
-   finishTrial(TrialResult::Installed,"ENSEMBLE ACTIVE");
-  else if(!trialInstall&&trialAck&&trialTransferOk&&baselineReady()&&activeIndex==trialPrevious)
+   finishTrial(TrialResult::Installed,"MODULE ACTIVE");
+  else if(!trialInstall&&trialAck&&trialTransferOk&&baselineReady()&&
+          modules==trialPreviousCount&&activeIndex==trialPrevious)
    finishTrial(TrialResult::RamPassed,"RAM TEST PASSED");
   else if(!trialInstall&&baselineReady())
    finishTrial(TrialResult::Failed,"RAM TEST NOT VERIFIED");
   else finishTrial(TrialResult::Unknown,"CHECK FM1 SYNTH LIST");
   return;
  }
- if(!baselineReady()){
+ if(!baselineReady(trialLength)){
   finishTrial(TrialResult::Failed,"PREFLIGHT REFUSED");return;
  }
+ for(uint8_t i=0;i<synthCount;i++)if(!strcmp(synths[i].name,trialName)){
+  finishTrial(TrialResult::Failed,"MODULE ALREADY INSTALLED");return;
+ }
  trialPrevious=activeIndex;
+ trialPreviousCount=modules;
  phase=Phase::TrialBeginPending;trialDetail="PREPARING RAM";
 }
 bool selectedMatches(){
@@ -224,13 +239,13 @@ void consumeFrame(){
     trialTransferOk=false;finishTrial(TrialResult::Failed,"BEGIN REFUSED");refresh();
    }else phase=Phase::TrialDataPending;
  }else if(phase==Phase::TrialDataWaiting&&message.command==0x11){
-   const uint32_t left=nexus::trial::kSize-trialOffset;
+   const uint32_t left=trialLength-trialOffset;
    const uint32_t count=left<256u?left:256u;
    if(n!=8||p[0]!=0||readU32(p+4)!=trialOffset){
     trialTransferOk=false;trialDetail="DATA ACK INVALID";phase=Phase::TrialAbortPending;
    }else{
     trialOffset+=count;
-    if(trialOffset==nexus::trial::kSize){
+    if(trialOffset==trialLength){
      trialTransferOk=true;
      phase=trialInstall?Phase::TrialCommitPending:Phase::TrialAbortPending;
     }else phase=Phase::TrialDataPending;
@@ -310,15 +325,15 @@ void poll(){
  if(phase==Phase::InfoPending){sendRequest(0x03,nullptr,0,Phase::InfoWaiting);return;}
  if(phase==Phase::TrialBeginPending){
   uint8_t payload[32]{};
-  writeU32(payload,nexus::trial::kSize);
-  writeU32(payload+4,nexus::trial::kCrc);
-  memcpy(payload+8,nexus::trial::kName,strlen(nexus::trial::kName));
+  writeU32(payload,trialLength);
+  writeU32(payload+4,trialCrc);
+  memcpy(payload+8,trialName,strnlen(trialName,sizeof(trialName)));
   trialDetail="SENDING TO FM1 RAM";
   sendRequest(0x10,payload,sizeof(payload),Phase::TrialBeginWaiting);return;
  }
  if(phase==Phase::TrialDataPending){
   uint8_t payload[260];writeU32(payload,trialOffset);
-  const uint32_t left=nexus::trial::kSize-trialOffset,n=left<256u?left:256u;
+  const uint32_t left=trialLength-trialOffset,n=left<256u?left:256u;
   memcpy(payload+4,trialData+trialOffset,n);
   sendRequest(0x11,payload,n+4u,Phase::TrialDataWaiting);return;
  }
@@ -375,19 +390,36 @@ bool readyForOsCheck(uint8_t index){
    listEntries==modules&&synthCount==modules;
 }
 bool trialAllowed(){return targetIndex!=0xFF&&readyLike()&&!runningTrial()&&baselineReady();}
-bool startTrial(const uint8_t*data,size_t size,bool install){
- if(!data||size!=nexus::trial::kSize||!trialAllowed()||
-    (install&&trial!=TrialResult::RamPassed)||
-    memcmp(data,nexus::trial::bytes,size)!=0||
-    nexus1::fm1dock::crc32(data,size)!=nexus::trial::kCrc)return false;
- memcpy(trialData,data,size);trialOffset=0;
+bool startModule(const uint8_t*data,size_t size,uint32_t expectedCrc,bool install){
+ // HRBR header: magic, ABI, flags, name[24], version, code size, data size.
+ if(!data||size<80||size>UINT32_MAX||!trialAllowed()||
+    (install&&trial!=TrialResult::RamPassed)||readU32(data)!=0x52425248u||
+    readU32(data+4)!=2u||readU32(data+8)!=0u||!validName(data+12))return false;
+ char candidateName[24]{};copyField(candidateName,sizeof(candidateName),data+12,24);
+ for(uint8_t i=0;i<synthCount;i++)if(!strcmp(synths[i].name,candidateName))return false;
+ const uint32_t codeSize=readU32(data+40),dataSize=readU32(data+44);
+ if(!codeSize||codeSize>UINT32_MAX-dataSize)return false;
+ const uint32_t crc=nexus1::fm1dock::crc32(data,size);
+ if(!expectedCrc||crc!=expectedCrc)return false;
+ uint8_t* copy=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+ if(!copy)copy=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+ if(!copy)return false;
+ memcpy(copy,data,size);releaseTrialData();trialData=copy;trialOffset=0;
+ trialLength=static_cast<uint32_t>(size);trialCrc=crc;trialVersion=readU32(data+36);
+ trialImageSize=codeSize+dataSize;strlcpy(trialName,candidateName,sizeof(trialName));
  trial=TrialResult::Running;trialInstall=install;trialReadback=trialTransferOk=trialAck=false;
  trialPrevious=0xFF;trialDetail="CHECKING FM1 CAPACITY";outcome="";refresh();
  return true;
 }
+bool startTrial(const uint8_t*data,size_t size,bool install){
+ if(!data||size!=nexus::trial::kSize||memcmp(data,nexus::trial::bytes,size)!=0)return false;
+ return startModule(data,size,nexus::trial::kCrc,install);
+}
 bool trialActive(){return runningTrial();}
 TrialResult trialResult(){return trial;}
 uint32_t trialBytes(){return trialOffset;}
+uint32_t trialSize(){return trialLength;}
+const char*trialModuleName(){return trialName;}
 const char*trialStatus(){return trialDetail;}
 const char*statusText(){
  switch(phase){

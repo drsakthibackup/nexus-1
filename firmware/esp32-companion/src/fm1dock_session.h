@@ -19,13 +19,18 @@ void setMonitoring(bool enabled);
 void onMidiPackets(uint8_t midiIndex,const uint8_t*packets,uint32_t byteCount);
 bool requestList();
 bool selectModule(const char*name);
-// Only the byte-exact pinned ENSEMBLE package can enter this first trial.
 enum class TrialResult:uint8_t { Idle, Running, RamPassed, Installed, Failed, Unknown };
+// Transfers one validated ABI-2 .dock image. The first pass is always a RAM
+// test (BEGIN/DATA/ABORT); installation requires a second explicit pass ending
+// in COMMIT. Full .fwsc firmware packages must never enter this path.
 bool startTrial(const uint8_t*data,size_t size,bool install);
+bool startModule(const uint8_t*data,size_t size,uint32_t expectedCrc,bool install);
 bool trialAllowed();
 bool trialActive();
 TrialResult trialResult();
 uint32_t trialBytes();
+uint32_t trialSize();
+const char*trialModuleName();
 const char*trialStatus();
 const char*statusText();
 const char*switchResult();

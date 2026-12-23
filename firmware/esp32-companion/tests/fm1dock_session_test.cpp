@@ -112,7 +112,8 @@ static void trialTests(){
  reply(0x12,{0,2,0,0,0,0,0,0});tick(101);expect(1);hello(2,false,3);info();
  entry(0,"SINE",0);entry(1,"KEYS");entry(2,"ENSEMBLE",2,1,11020);reply(2,{0,255});
  assert(trialResult()==TrialResult::Installed&&listedModuleCount()==3&&activeModuleIndex()==2);
- assert(!trialAllowed()&&!startTrial(nexus::trial::bytes,nexus::trial::kSize,true));
+ // The host still has capacity for other modules, but duplicate ENSEMBLE is refused.
+ assert(trialAllowed()&&!startTrial(nexus::trial::bytes,nexus::trial::kSize,true));
  assert(aborts>=4);
 }
 int main(){

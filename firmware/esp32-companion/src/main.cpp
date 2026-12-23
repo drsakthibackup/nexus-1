@@ -14,9 +14,8 @@
 #include "ota_update.h"
 #include "fm1_os_update.h"
 #include "fm1_stock_install.h"
+#include "dock_module_service.h"
 #include "nexus_splash.h"
-#include "nexus_trial_asset.h"
-#include "nexus_trial_sd.h"
 #include <WiFi.h>
 #include <Preferences.h>
 #include <algorithm>
@@ -119,12 +118,15 @@ UiDisplay ui(tft);
 nexus::hub::WifiService wifiService;
 nexus::hub::FirmwareHubService firmwareHub;
 nexus::ota::OtaUpdate otaUpdater;
+nexus::modules::Service dockModuleService;
 enum class Page:uint8_t { Home, Dock, NexusOS, SdModules, SwapSelect, Swap, Tests, SD, Hub, HubDetail, XY, Music, MidiSettings, Settings, Wifi, Display, Appearance, Startup, UsbSettings, Recovery, TouchCal, Update, Fm1Update, Network, TouchDiag };
 uint8_t nexusModulePage=0;
 bool trialFileChecked=false,trialInstallArmed=false;
 uint32_t trialArmedAt=0;
-uint8_t trialFileBytes[nexus::trial::kSize]{};
-String trialFileMessage="PREPARE TEST MODULE";
+uint8_t* trialFileBytes=nullptr;
+uint32_t trialFileSize=0;
+String trialFileName=nexus::modules::kFminiName;
+String trialFileMessage="DOWNLOAD REAL DOCK MODULE";
 enum class SwapFamily:uint8_t { Fm1, Smk37, Other };
 SwapFamily swapFamily=SwapFamily::Fm1;
 std::vector<String> swapFm1Files,swapSmk37Files,swapOtherFiles,swapFirmwareFiles;
@@ -491,6 +493,7 @@ void checkSD(){
   sdTotal=SD_MMC.totalBytes();sdUsed=SD_MMC.usedBytes();
   sdMessage=String(SD_MMC.cardType()==CARD_NONE?"No card":"Card mounted");
   firmwareHub.begin(true);
+  dockModuleService.begin(true);
  }else sdMessage="Mount failed / no card";
  Serial.printf("[NEXUS] SD: %s\n",sdMessage.c_str());
 }
@@ -593,54 +596,68 @@ void drawNexusOS(){
  panel(84,250,72,18,ACCENT);label("REFRESH",96,254,1,TFT_BLACK,ACCENT);
  panel(162,250,68,18,PANEL2);label("NEXT",180,254,1,WHITE,PANEL2);
 }
-// The first trial package is byte-exact and contains no standalone firmware.
-// A known module is copied to its own SD directory on explicit user request.
-bool loadTrialModule(bool prepare){
+uint32_t dockReadU32(const uint8_t* p){
+ return static_cast<uint32_t>(p[0])|(static_cast<uint32_t>(p[1])<<8)|
+        (static_cast<uint32_t>(p[2])<<16)|(static_cast<uint32_t>(p[3])<<24);
+}
+void releaseTrialFile(){if(trialFileBytes){free(trialFileBytes);trialFileBytes=nullptr;}trialFileSize=0;}
+// Load a verified genuine .dock file from SD. The session repeats all critical
+// header checks before it can send BEGIN, and the FM1 host checks CRC again.
+bool loadTrialModule(bool download){
+ releaseTrialFile();
  trialFileChecked=false;
- if(firmwareHub.busy()||sdBatchValidationRunning){
+ if(firmwareHub.busy()||sdBatchValidationRunning||nexus::dock::trialActive()){
   trialFileMessage="WAIT: SD CARD BUSY";return false;
  }
  if(!sdReady)checkSD();
  if(!sdReady){trialFileMessage="SD CARD NOT READY";return false;}
- using nexus::trial::SdResult;
- const auto result=nexus::trial::prepareSd(SD_MMC,prepare,trialFileBytes);
- trialFileChecked=nexus::trial::sdVerified(result);
- switch(result){
- case SdResult::Verified:
- case SdResult::VerifiedStaged:trialFileMessage="SD MODULE VERIFIED";break;
- case SdResult::Missing:trialFileMessage="TEST MODULE MISSING";break;
- case SdResult::InvalidFinal:trialFileMessage="PREPARE VERIFIED COPY";break;
- case SdResult::InvalidStage:trialFileMessage="PREPARE TO RECOVER SD";break;
- case SdResult::FolderError:trialFileMessage="CANNOT CREATE SD FOLDER";break;
- case SdResult::StageBlocked:trialFileMessage="SD STAGING FILE BLOCKED";break;
- case SdResult::CopyOpen:trialFileMessage="CANNOT OPEN SD FILE";break;
- case SdResult::CopyIncomplete:trialFileMessage="SD COPY INCOMPLETE";break;
- case SdResult::CopyMismatch:trialFileMessage="SD READBACK FAILED";break;
+ if(download&&!dockModuleService.available()){
+  if(!dockModuleService.downloadFmini())trialFileMessage=dockModuleService.status();
+  else trialFileMessage="DOWNLOADING REAL FMINI MODULE";
+  return false;
  }
- Serial.printf("[NEXUS][SD MODULE] result=%u staged=%d\n",
-  static_cast<unsigned>(result),result==SdResult::VerifiedStaged);
+ if(!dockModuleService.available()){
+  trialFileMessage=dockModuleService.status();return false;
+ }
+ File file=SD_MMC.open(nexus::modules::kFminiPath,FILE_READ);
+ const uint32_t size=file?static_cast<uint32_t>(file.size()):0;
+ if(!file||size<80||size>512u*1024u){if(file)file.close();trialFileMessage="MODULE FILE INVALID";return false;}
+ uint8_t* bytes=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
+ if(!bytes)bytes=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+ if(!bytes){file.close();trialFileMessage="NOT ENOUGH MEMORY";return false;}
+ const size_t got=file.read(bytes,size);file.close();
+ if(got!=size||dockReadU32(bytes)!=0x52425248u||dockReadU32(bytes+4)!=2u||dockReadU32(bytes+8)!=0u){
+  free(bytes);trialFileMessage="DOCK HEADER REJECTED";return false;
+ }
+ trialFileBytes=bytes;trialFileSize=size;
+ char name[25]{};memcpy(name,bytes+12,24);trialFileName=String(name);
+ trialFileChecked=true;trialFileMessage="SD DOCK MODULE VERIFIED";
+ Serial.printf("[NEXUS][SD MODULE] %s %u bytes ready\n",trialFileName.c_str(),trialFileSize);
  return trialFileChecked;
 }
 void drawSdModules(){
  using nexus::dock::TrialResult;
  const auto result=nexus::dock::trialResult();
  const bool active=nexus::dock::trialActive();
- const bool canStart=trialFileChecked&&nexus::dock::trialAllowed();
+ const bool downloading=dockModuleService.busy();
+ const bool canStart=trialFileChecked&&nexus::dock::trialAllowed()&&!downloading;
  panel(10,50,220,33,PANEL2);
  label("< BACK",18,61,1,MUTED,PANEL2);label("SD MODULES",118,61,1,ACCENT,PANEL2);
  panel(10,89,220,52,PANEL2);
- label("ENSEMBLE",18,97,2,ACCENT,PANEL2);
- label("ABI 2  /  11.5 KB",18,118,1,WHITE,PANEL2);
+ label(trialFileName,18,97,2,ACCENT,PANEL2);
+ label("ABI 2  /  "+String(trialFileSize?trialFileSize/1024:61)+" KB",18,118,1,WHITE,PANEL2);
  label(trialFileMessage,18,130,1,trialFileChecked?GREEN:MUTED,PANEL2);
  panel(10,147,220,30,active?PANEL2:ACCENT);
- label(trialFileChecked?"RECHECK SD":"PREPARE SD MODULE",28,158,1,active?MUTED:TFT_BLACK,active?PANEL2:ACCENT);
+ const char* prepare=downloading?"DOWNLOADING...":(trialFileChecked?"RECHECK SD":"DOWNLOAD FMINI MODULE");
+ label(prepare,22,158,1,(active||downloading)?MUTED:TFT_BLACK,(active||downloading)?PANEL2:ACCENT);
  panel(10,183,220,43,PANEL2);
  const char* status=result==TrialResult::Idle?
    (nexus::dock::trialAllowed()?"FM1 READY FOR RAM TEST":"FM1 PREFLIGHT NOT READY"):
    nexus::dock::trialStatus();
  label(status,17,189,1,(result==TrialResult::RamPassed||result==TrialResult::Installed)?GREEN:WHITE,PANEL2);
  if(active){
-  const unsigned progress=(nexus::dock::trialBytes()*100u)/nexus::trial::kSize;
+  const uint32_t total=nexus::dock::trialSize();
+  const unsigned progress=total?(nexus::dock::trialBytes()*100u)/total:0;
   ui.fillRect(18,206,204,5,BG);ui.fillRect(18,206,204u*progress/100u,5,ACCENT);
   label(String(progress)+"%  KEEP BOTH DEVICES ON",18,215,1,MUTED,PANEL2);
  }else{
@@ -650,7 +667,7 @@ void drawSdModules(){
  const bool installed=result==TrialResult::Installed;
  const bool armed=trialInstallArmed&&millis()-trialArmedAt<10000u;
  const char* action=active?"PLEASE WAIT":installed?"RETURN TO SYNTHS":
-   ramPassed?(armed?"CONFIRM INSTALL":"INSTALL ENSEMBLE"):"RAM TRANSFER TEST";
+   ramPassed?(armed?"CONFIRM INSTALL":"INSTALL MODULE"):"RAM TRANSFER TEST";
  const bool enabled=!active&&(canStart||installed);
  panel(10,231,220,34,enabled?(armed?AMBER:ACCENT):PANEL2);
  label(action,22,240,1,enabled?TFT_BLACK:MUTED,enabled?(armed?AMBER:ACCENT):PANEL2);
@@ -936,7 +953,8 @@ void drawRecovery(){
  label("Recovery writer and verification are still under development.",12,273,1,MUTED,BG);
 }
 bool fm1OtherJob(){
- return firmwareHub.busy() || sdBatchValidationRunning || nexus::dock::trialActive();
+ return firmwareHub.busy() || dockModuleService.busy() ||
+        sdBatchValidationRunning || nexus::dock::trialActive();
 }
 void fm1Progress(unsigned amount){
  ui.fillRect(18,173,204,5,BG);
@@ -1190,7 +1208,9 @@ void onTap(int x,int y){
  if(page==Page::SdModules){
   if(y<88){trialInstallArmed=false;page=Page::NexusOS;drawPage();return;}
   if(y>=147&&y<177){
-   trialInstallArmed=false;loadTrialModule(true);drawPage();return;
+   trialInstallArmed=false;
+   if(!dockModuleService.busy())loadTrialModule(!dockModuleService.available());
+   drawPage();return;
   }
   if(y>=231&&y<266){
    using nexus::dock::TrialResult;
@@ -1203,7 +1223,8 @@ void onTap(int x,int y){
     trialInstallArmed=true;trialArmedAt=millis();drawPage();return;
    }
    trialInstallArmed=false;
-   if(loadTrialModule(false)&&!nexus::dock::startTrial(trialFileBytes,nexus::trial::kSize,install))
+   if(loadTrialModule(false)&&!nexus::dock::startModule(
+      trialFileBytes,trialFileSize,nexus::modules::kFminiCrc,install))
     trialFileMessage="TRANSFER REFUSED";
    drawPage();return;
   }
@@ -1558,6 +1579,7 @@ void setup(){
  Serial.printf("[NEXUS] FT6336 I2C %s\n",touchBusSeen?"found":"not responding");
  // Match FM1 Buddy: mount SD before the Firmware Hub job starts.
  checkSD();
+ dockModuleService.begin(sdReady);
  Serial.printf("[NEXUS][Hub] startup SD mount: %s\\n",sdReady?"ready":"unavailable");
  nexus::usb::begin();
 
@@ -1586,6 +1608,7 @@ void loop(){
  static nexus::hub::WifiState lastWifiUiState = nexus::hub::WifiState::Disabled;
  static nexus::usb::State lastUsbUiState = nexus::usb::State::Waiting;
  static String lastDockUiStatus = "";
+ static String lastDockDownloadStatus = "";
  nexus::dock::setMonitoring(page==Page::NexusOS||page==Page::SdModules);
  nexus::usb::poll();
  const nexus::usb::State currentUsbUiState = nexus::usb::state();
@@ -1622,6 +1645,14 @@ void loop(){
   if(rx!=lastMidiRxShown){lastMidiRxShown=rx;drawPage();}
  }
  const String currentDockUiStatus = String(nexus::usb::statusText()) + String(nexus::usb::deviceName()) + String(nexus::dock::statusText()) + String(nexus::dock::moduleCount()) + "/" + String(nexus::dock::activeModuleIndex()) + "/" + String(nexus::dock::switchResult()) + "/" + String(nexus::dock::trialStatus()) + "/" + String(nexus::dock::trialBytes()/1024u);
+ const String currentDockDownloadStatus=dockModuleService.status();
+ if(currentDockDownloadStatus!=lastDockDownloadStatus){
+  lastDockDownloadStatus=currentDockDownloadStatus;
+  trialFileMessage=currentDockDownloadStatus;
+  if(page==Page::SdModules&&!dockModuleService.busy()&&dockModuleService.available())
+   loadTrialModule(false);
+  if(page==Page::SdModules)drawPage();
+ }
  if(currentUsbUiState!=lastUsbUiState){
   lastUsbUiState=currentUsbUiState;
   if(page==Page::Home || page==Page::Dock || page==Page::NexusOS || page==Page::SdModules || page==Page::Tests || page==Page::HubDetail) {trialInstallArmed=false;drawPage();}
