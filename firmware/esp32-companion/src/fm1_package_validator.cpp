@@ -176,6 +176,13 @@ bool validate(File& file,ValidationResult& result){
   return false;
  }
  const bool ok = extendedOk || standardOk;
+ // Always publish the chosen logical layout. Standard 20-marker FM1
+ // packages take the extendedOk path with extendedLayout=false; leaving
+ // these fields at zero made the installer reject the first valid request.
+ if(extendedOk){
+  result.interleaveBlocks=blocks;
+  result.imageSize=imageSize;
+ }
  if(standardOk){
   result.interleaveBlocks=kBaseBlocks;
   result.imageSize=fallbackSize;

@@ -78,6 +78,8 @@ int main() {
     assert(result.headerValid);
     assert(result.integrityValid);
     assert(result.fileSize==good.size());
+    assert(result.interleaveBlocks==kBlocks);
+    assert(result.imageSize==kLogicalSize);
     assert(std::string(result.product)=="FM-1");
     assert(std::string(result.reason)=="INTEGRITY VERIFIED");
   }
