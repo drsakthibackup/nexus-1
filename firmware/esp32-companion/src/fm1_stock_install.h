@@ -17,6 +17,8 @@ struct Port {
 void attach(uint8_t index, uint16_t vid, uint16_t pid, Port path);
 void candidate(uint8_t index, bool isFm1);
 void detach(uint8_t index);
+// Called by USB host when the known FM1 ROM mass-storage interface mounts/unmounts.
+void romBootloader(bool present);
 bool receive(uint8_t index, const uint8_t* packets, uint32_t size);
 void poll();
 
