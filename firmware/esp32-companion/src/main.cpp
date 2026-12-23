@@ -15,6 +15,7 @@
 #include "fm1_os_update.h"
 #include "fm1_stock_install.h"
 #include "dock_module_service.h"
+#include "nexus_duo.h"
 #include "nexus_splash.h"
 #include <WiFi.h>
 #include <Preferences.h>
@@ -123,6 +124,7 @@ enum class Page:uint8_t { Home, Dock, NexusOS, SdModules, SwapSelect, Swap, Test
 uint8_t nexusModulePage=0;
 bool trialFileChecked=false,trialInstallArmed=false;
 uint32_t trialArmedAt=0;
+bool useDuo=false;
 uint8_t* trialFileBytes=nullptr;
 uint32_t trialFileSize=0;
 String trialFileName=nexus::modules::kFminiName;
@@ -557,7 +559,7 @@ void drawDock(){
 void drawNexusOS(){
  panel(10,50,220,34,PANEL2);
  label("< BACK",18,61,1,MUTED,PANEL2);
- label("SYNTHS",76,61,1,ACCENT,PANEL2);
+ panel(75,53,63,28,ACCENT);label("+ DUO",89,63,1,TFT_BLACK,ACCENT);
  panel(143,53,84,28,ACCENT);
  label("SD MODULES",151,63,1,TFT_BLACK,ACCENT);
  panel(10,90,220,32);
@@ -583,7 +585,10 @@ void drawNexusOS(){
     const bool active=mod.index==nexus::dock::activeModuleIndex();
     const String prefix=active?"> ":"  ";
     label(prefix+String(mod.name),17,135+row*22,1,active?GREEN:(mod.state==0?WHITE:MUTED),PANEL2);
-    label(mod.state==0?"READY":"CHECK",181,135+row*22,1,mod.state==0?GREEN:AMBER,PANEL2);
+    if(active&&!strcmp(mod.name,"NEXUS DUO")&&mod.version==1){
+     label("MINI",119,135+row*22,1,ACCENT,PANEL2);
+     label("STRINGS",174,135+row*22,1,ACCENT,PANEL2);
+    }else label(mod.state==0?"READY":"CHECK",181,135+row*22,1,mod.state==0?GREEN:AMBER,PANEL2);
    }else{
     label("--",18,135+row*22,1,MUTED,PANEL2);
    }
@@ -608,6 +613,13 @@ bool loadTrialModule(bool download){
  trialFileChecked=false;
  if(firmwareHub.busy()||sdBatchValidationRunning||nexus::dock::trialActive()){
   trialFileMessage="WAIT: SD CARD BUSY";return false;
+ }
+ trialFileName=useDuo?"NEXUS DUO":nexus::modules::kFminiName;
+ if(useDuo){
+  trialFileSize=sizeof(nexusDuo);
+  trialFileChecked=true;
+  trialFileMessage="BUNDLED V1 / FMINI + ENSEMBLE";
+  return true;
  }
  if(!sdReady)checkSD();
  if(!sdReady){trialFileMessage="SD CARD NOT READY";return false;}
@@ -642,13 +654,13 @@ void drawSdModules(){
  const bool downloading=dockModuleService.busy();
  const bool canStart=trialFileChecked&&nexus::dock::trialAllowed()&&!downloading;
  panel(10,50,220,33,PANEL2);
- label("< BACK",18,61,1,MUTED,PANEL2);label("SD MODULES",118,61,1,ACCENT,PANEL2);
+ label("< BACK",18,61,1,MUTED,PANEL2);label(useDuo?"DUO SETUP":"SD MODULES",118,61,1,ACCENT,PANEL2);
  panel(10,89,220,52,PANEL2);
  label(trialFileName,18,97,2,ACCENT,PANEL2);
  label("ABI 2  /  "+String(trialFileSize?trialFileSize/1024:61)+" KB",18,118,1,WHITE,PANEL2);
  label(trialFileMessage,18,130,1,trialFileChecked?GREEN:MUTED,PANEL2);
  panel(10,147,220,30,active?PANEL2:ACCENT);
- const char* prepare=downloading?"DOWNLOADING...":(trialFileChecked?"RECHECK SD":"DOWNLOAD FMINI MODULE");
+ const char* prepare=useDuo?"INCLUDED IN OTA":downloading?"DOWNLOADING...":(trialFileChecked?"RECHECK SD":"DOWNLOAD FMINI MODULE");
  label(prepare,22,158,1,(active||downloading)?MUTED:TFT_BLACK,(active||downloading)?PANEL2:ACCENT);
  panel(10,183,220,43,PANEL2);
  const char* status=result==TrialResult::Idle?
@@ -1207,7 +1219,7 @@ void onTap(int x,int y){
  if(y>=NAV_TOUCH_Y){trialInstallArmed=false;int navX=constrain(x,0,SW-1);int i=navX/40;const Page p[]={Page::Home,Page::Dock,Page::Hub,Page::Music,Page::Settings,Page::Network};if(i>=0&&i<6){page=p[i];if(page==Page::Hub&&!sdReady)checkSD();if(page==Page::Hub&&hubShowSd)scanSdFirmwareFiles();drawPage();}return;}
  if(page==Page::SdModules){
   if(y<88){trialInstallArmed=false;page=Page::NexusOS;drawPage();return;}
-  if(y>=147&&y<177){
+  if(!useDuo&&y>=147&&y<177){
    trialInstallArmed=false;
    if(!dockModuleService.busy())loadTrialModule(!dockModuleService.available());
    drawPage();return;
@@ -1224,7 +1236,7 @@ void onTap(int x,int y){
    }
    trialInstallArmed=false;
    if(loadTrialModule(false)&&!nexus::dock::startModule(
-      trialFileBytes,trialFileSize,nexus::modules::kFminiCrc,install))
+      useDuo?nexusDuo:trialFileBytes,trialFileSize,useDuo?0x55725e90u:nexus::modules::kFminiCrc,install))
     trialFileMessage="TRANSFER REFUSED";
    drawPage();return;
   }
@@ -1232,7 +1244,12 @@ void onTap(int x,int y){
  }
  if(page==Page::NexusOS){
   if(y<88){
-   if(x>=140){page=Page::SdModules;trialInstallArmed=false;loadTrialModule(false);}
+   if(x>=75){
+    if(nexus::dock::trialActive()||dockModuleService.busy())return;
+    useDuo=x<140;
+    nexus::dock::resetTrialChoice(useDuo?"NEXUS DUO":nexus::modules::kFminiName);
+    page=Page::SdModules;trialInstallArmed=false;loadTrialModule(false);
+   }
    else page=Page::Dock;
    drawPage();return;
   }
@@ -1241,6 +1258,9 @@ void onTap(int x,int y){
    const uint8_t pos=static_cast<uint8_t>(nexusModulePage*5u+row);
    nexus::dock::Module mod{};
    if(nexus::dock::moduleAt(pos,mod)&&mod.state==0){
+    if(mod.index==nexus::dock::activeModuleIndex()&&!strcmp(mod.name,"NEXUS DUO")&&mod.version==1&&x>=108){
+     nexus::dock::cueDuo(x>=161?1:0);drawPage();return;
+    }
     const bool accepted=nexus::dock::selectModule(mod.name);
     Serial.printf("[NEXUS][DOCK] remote select %s: %s\\n",mod.name,accepted?"sent":"refused");
    }
@@ -1648,7 +1668,7 @@ void loop(){
  const String currentDockDownloadStatus=dockModuleService.status();
  if(currentDockDownloadStatus!=lastDockDownloadStatus){
   lastDockDownloadStatus=currentDockDownloadStatus;
-  trialFileMessage=currentDockDownloadStatus;
+  if(!useDuo)trialFileMessage=currentDockDownloadStatus;
   if(page==Page::SdModules&&!dockModuleService.busy()&&dockModuleService.available())
    loadTrialModule(false);
   if(page==Page::SdModules)drawPage();

@@ -153,5 +153,16 @@ int main(){
  reply(0x21,{0,0});tick(101);hello(0);info(false);complete();
  assert(!std::strcmp(switchResult(),"SWAP CONFIRMED"));
  trialTests();
+ end(1);tick();connect();assert(!cueDuo(1));
+ end(1);tick();begin(1);tick();tick(101);hello(2,false,3);info();
+ entry(0,"SINE",0);entry(1,"KEYS");entry(2,"NEXUS DUO",2,1,72908);reply(2,{0,255});
+ assert(!cueDuo(2)&&cueDuo(1));expect(0x23);
+ assert(decode(sent.data(),sent.size(),buf,sizeof(buf),m)==DecodeResult::Ok);
+ assert(m.payload_size==7&&buf[0]=='N'&&buf[1]=='X'&&buf[2]==1&&buf[3]=='P'&&buf[5]==1&&buf[6]==0);
+ const auto id=buf[4];assert(!cueDuo(0));reply(0x23,{0});expect(0x23);
+ assert(decode(sent.data(),sent.size(),buf,sizeof(buf),m)==DecodeResult::Ok);
+ assert(m.payload_size==5&&buf[3]=='T'&&buf[4]==id);reply(0x23,{0});
+ assert(!strcmp(switchResult(),"DUO CUE ACCEPTED"));
+ assert(cueDuo(0));reply(0x23,{1});assert(!strcmp(switchResult(),"CHECK DUO / TRY SEL"));
  puts("NEXUS OS session and SD module deployment tests passed");
 }

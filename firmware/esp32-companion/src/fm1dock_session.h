@@ -25,6 +25,8 @@ enum class TrialResult:uint8_t { Idle, Running, RamPassed, Installed, Failed, Un
 // in COMMIT. Full .fwsc firmware packages must never enter this path.
 bool startTrial(const uint8_t*data,size_t size,bool install);
 bool startModule(const uint8_t*data,size_t size,uint32_t expectedCrc,bool install);
+void resetTrialChoice(const char*name);
+bool cueDuo(uint8_t engine);
 bool trialAllowed();
 bool trialActive();
 TrialResult trialResult();

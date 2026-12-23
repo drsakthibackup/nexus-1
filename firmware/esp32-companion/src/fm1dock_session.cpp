@@ -19,7 +19,7 @@ namespace nexus::dock {
 namespace {
 enum class Phase:uint8_t {
   Idle,HelloPending,HelloWaiting,InfoPending,InfoWaiting,ListPending,ListWaiting,
-  SelectWaiting,MonitorWaiting,Ready,Timeout,Rejected,Error,
+  DuoPrepare,DuoTrigger,SelectWaiting,MonitorWaiting,Ready,Timeout,Rejected,Error,
   TrialBeginPending,TrialBeginWaiting,TrialDataPending,TrialDataWaiting,
   TrialAbortPending,TrialAbortWaiting,TrialCommitPending,TrialCommitWaiting
 };
@@ -47,6 +47,7 @@ uint16_t listEntries=0;
 bool slotSeen[256]{};
 bool listDone=false,hostBusy=false,monitoring=false;
 bool verifying=false,ackGood=false;
+uint8_t duoId=0;
 uint8_t selectedIndex=0xFF,ackIndex=0xFF;
 char selectedName[24]{};
 const char* outcome="";
@@ -257,6 +258,14 @@ void consumeFrame(){
    trialAck=n==8&&p[0]==0&&p[2]==0;
    if(!trialAck){finishTrial(TrialResult::Unknown,"COMMIT: CHECK FM1");refresh();}
    else verifyTrial();
+ }else if((phase==Phase::DuoPrepare||phase==Phase::DuoTrigger)&&message.command==0x23){
+   if(n&&p[0]==0&&phase==Phase::DuoPrepare){
+    const uint8_t trigger[]={'N','X',1,'T',duoId};
+    sendRequest(0x23,trigger,sizeof(trigger),Phase::DuoTrigger);
+   }else{
+    outcome=n&&p[0]==0?"DUO CUE ACCEPTED":"CHECK DUO / TRY SEL";
+    phase=Phase::Ready;lastMonitor=millis();
+   }
  }else if(phase==Phase::SelectWaiting&&
   (message.command==0x22||message.command==0x21)){
    ackGood=n==2&&p[0]==0;ackIndex=ackGood?p[1]:0xFF;
@@ -356,7 +365,9 @@ void poll(){
  }
  if(phase==Phase::ListWaiting&&millis()-listStarted>8000){fail(Phase::Timeout);return;}
  if(millis()-requestedAt>kTimeout){
-  if(phase==Phase::SelectWaiting){ackGood=false;ackIndex=0xFF;refresh();}
+  if(phase==Phase::DuoPrepare||phase==Phase::DuoTrigger){
+   outcome="DUO TIMEOUT / CHECK FM1";refresh();
+  }else if(phase==Phase::SelectWaiting){ackGood=false;ackIndex=0xFF;refresh();}
   else if(phase==Phase::TrialBeginWaiting||phase==Phase::TrialDataWaiting){
    trialTransferOk=false;phase=Phase::TrialAbortPending;
   }else fail(Phase::Timeout);
@@ -389,6 +400,20 @@ bool readyForOsCheck(uint8_t index){
    !runningTrial()&&!verifying&&!hostBusy&&phase==Phase::Ready&&listDone&&infoValid()&&
    listEntries==modules&&synthCount==modules;
 }
+bool cueDuo(uint8_t engine){
+ if(engine>1||!trialAllowed())return false;
+ for(uint8_t i=0;i<synthCount;i++){
+  const Module&m=synths[i];
+  if(m.index!=activeIndex||m.state||m.version!=1||strcmp(m.name,"NEXUS DUO"))continue;
+  const uint8_t prepare[]={'N','X',1,'P',++duoId,engine,0};
+  outcome="DUO PREPARING";
+  return sendRequest(0x23,prepare,sizeof(prepare),Phase::DuoPrepare);
+ }
+ return false;
+}
+void resetTrialChoice(const char*name){
+ if(!runningTrial()&&strcmp(name,trialName))finishTrial(TrialResult::Idle,"CHECK MODULE");
+}
 bool trialAllowed(){return targetIndex!=0xFF&&readyLike()&&!runningTrial()&&baselineReady();}
 bool startModule(const uint8_t*data,size_t size,uint32_t expectedCrc,bool install){
  // HRBR header: magic, ABI, flags, name[24], version, code size, data size.
@@ -400,7 +425,7 @@ bool startModule(const uint8_t*data,size_t size,uint32_t expectedCrc,bool instal
  const uint32_t codeSize=readU32(data+40),dataSize=readU32(data+44);
  if(!codeSize||codeSize>UINT32_MAX-dataSize)return false;
  const uint32_t crc=nexus1::fm1dock::crc32(data,size);
- if(!expectedCrc||crc!=expectedCrc)return false;
+ if(!expectedCrc||crc!=expectedCrc||(install&&(crc!=trialCrc||size!=trialLength)))return false;
  uint8_t* copy=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
  if(!copy)copy=static_cast<uint8_t*>(heap_caps_malloc(size,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
  if(!copy)return false;
@@ -430,6 +455,7 @@ const char*statusText(){
  case Phase::InfoWaiting:return"NEXUS: INFO REQUEST SENT";
  case Phase::ListPending:return"NEXUS: REQUESTING SYNTHS";
  case Phase::ListWaiting:return"NEXUS: RECEIVING SYNTHS";
+ case Phase::DuoPrepare:case Phase::DuoTrigger:return"NEXUS: SWITCHING DUO";
  case Phase::SelectWaiting:return"NEXUS: SWITCH REQUEST SENT";
  case Phase::MonitorWaiting:
  case Phase::Ready:return hostBusy?"NEXUS: DEVICE BUSY":"NEXUS: SYNTH LIST READY";
