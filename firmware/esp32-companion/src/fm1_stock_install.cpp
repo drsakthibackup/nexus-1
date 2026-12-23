@@ -66,7 +66,11 @@ void listen(uint8_t index) {
   listener=index; head=queued=0; overflow=false;
 }
 void changed(){++epoch;listener=kNone;head=queued=0;overflow=false;}
-void move(Stage next,const char* text){state=next;detail=text;since=millis();percent=0;}
+void move(Stage next,const char* text){
+  // Keep the last phase progress visible across the verification -> loader handoff.
+  // Only a new install or an explicit reset should clear the progress display.
+  state=next;detail=text;since=millis();
+}
 void releaseFile(){if(package)package.close();listen(kNone);}
 void fail(const char* text){releaseFile();move(Stage::Error,text);}
 bool send(const uint8_t* bytes,size_t size){
@@ -159,7 +163,12 @@ void request(const fm1os::wire::Message& message){
   lastFrame=millis();
 }
 void reenumerate(const Link& link){
-  if(millis()-since>45000u){fail("FM1 RECONNECT TIMEOUT");return;}
+  if(millis()-since>45000u){
+    if(link.epoch==bound.epoch)fail("FM1 DID NOT RE-ENUMERATE");
+    else if(link.count==0)fail("FM1 LOADER MIDI NOT DETECTED");
+    else fail("FM1 RECONNECT PORT MISMATCH");
+    return;
+  }
   if(link.epoch==bound.epoch)return;
   if(link.count!=1||!(link.ep.path==bound.ep.path)){
     // A detach is an expected half of re-enumeration. Wait for the new MIDI endpoint.
@@ -196,7 +205,7 @@ bool receive(uint8_t i,const uint8_t* data,uint32_t n){
 }
 bool start(const char* path){
   if(busy()||!path||!*path)return false;
-  close();move(Stage::Checking,"RECHECKING SD PACKAGE");
+  close();percent=0;move(Stage::Checking,"RECHECKING SD PACKAGE");
   package=SD_MMC.open(path,FILE_READ);
   if(!package){fail("CANNOT OPEN PACKAGE ON SD");return false;}
   if(!fm1pkg::validate(package,validation)||!validation.integrityValid||
@@ -211,7 +220,7 @@ bool start(const char* path){
 }
 void close(){
   if(busy())return;
-  releaseFile();validation={};installed[0]=0;move(Stage::Idle,"READY - TAP INSTALL");
+  releaseFile();validation={};installed[0]=0;percent=0;move(Stage::Idle,"READY - TAP INSTALL");
 }
 bool ownsMidi(){return state>=Stage::IdentifyApp&&state<=Stage::IdentifyResult;}
 bool busy(){return state>=Stage::Checking&&state<=Stage::IdentifyResult;}
