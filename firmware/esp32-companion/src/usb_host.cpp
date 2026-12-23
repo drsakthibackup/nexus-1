@@ -295,6 +295,7 @@ void onMscMount(uint8_t deviceAddress) {
   fm1RomPresent = idRead &&
                   vid == 0x4C4A && pid == 0x8057;
   if(fm1RomPresent) romDeviceAddress = deviceAddress;
+  nexus::fm1install::romBootloader(fm1RomPresent);
   setState(fm1RomPresent ? State::Fm1RomFound : State::MassStorageFound,
            fm1RomPresent ? "FM1 ROM BOOTLOADER" : "USB MASS STORAGE");
   if(fm1RomPresent){
@@ -309,6 +310,7 @@ void onMscUnmount(uint8_t deviceAddress) {
   romDeviceAddress = 0;
   massStoragePresent = false;
   fm1RomPresent = false;
+  nexus::fm1install::romBootloader(false);
   romInquiryVerified = false;
   updateMidiState();
 }
