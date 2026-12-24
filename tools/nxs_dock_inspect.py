@@ -39,7 +39,7 @@ def inspect_dock(path):
     crc = zlib.crc32(blob[:76] + reloc + image) & 0xFFFFFFFF
     if crc != h["crc"]:
         raise ValueError("CRC mismatch")
-    return {"name": h["name"].split(b"\\0", 1)[0].decode("ascii", "replace"),
+    return {"name": h["name"].split(b"\0", 1)[0].decode("ascii", "replace"),
             "upstream_abi": h["abi"], "code_bytes": h["code_size"],
             "data_bytes": h["data_size"], "bss_bytes": h["bss_size"],
             "ram_text_bytes": h["rt_size"], "relocation_count": n,
