@@ -12,9 +12,9 @@ from pathlib import Path
 HEADER = struct.Struct("<III24sIIIIIIIIIII")
 MAGIC = 0x52425248
 ABI = 2
-FIELDS = ("magic", "abi", "flags", "name", "version", "base",
-          "code_size", "data_size", "bss_size", "rt_size",
-          "n_relocs", "reserved", "entry", "unused", "crc")
+FIELDS = ("magic", "abi", "flags", "name", "version", "code_size",
+          "data_size", "bss_size", "rt_size", "worst_cycles",
+          "desc", "base", "n_relocs", "reserved", "crc")
 MAX_FILE = 32 * 1024 * 1024
 
 def inspect_dock(path):
