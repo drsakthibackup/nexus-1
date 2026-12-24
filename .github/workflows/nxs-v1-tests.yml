@@ -1,0 +1,19 @@
+name: NXS v1 read-only validation
+on:
+  push:
+    branches: [feature/nxs-v1-spec]
+  pull_request:
+    paths:
+      - 'tools/nxs_*.py'
+      - 'tests/test_nxs_*.py'
+      - '.github/workflows/nxs-v1-tests.yml'
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Run read-only NXS tests
+        run: python -m unittest discover -s tests -p 'test_nxs_*.py' -v
