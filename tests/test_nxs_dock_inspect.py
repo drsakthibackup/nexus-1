@@ -6,8 +6,8 @@ from pathlib import Path
 from tools.nxs_dock_inspect import HEADER, MAGIC, inspect_dock
 
 def sample():
-    image = b"\x01\\x02\\x03\\x04"
-    fields = [MAGIC, 2, 0, b"TEST", 1, 0x02200000, 4, 0, 0, 0, 0, 0, 0, 0, 0]
+    image = bytes([1, 2, 3, 4])
+    fields = [MAGIC, 2, 0, b"TEST", 1, 4, 0, 0, 0, 0, 0, 0x02200000, 0, 0, 0]
     header = HEADER.pack(*fields)
     crc = zlib.crc32(header[:76] + image) & 0xFFFFFFFF
     return header[:76] + struct.pack("<I", crc) + b"\xff" * 176 + image
