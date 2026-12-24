@@ -1,0 +1,58 @@
+name: NXS resident module
+on:
+  push:
+    branches: [feature/nxs-resident-swap]
+    paths:
+      - 'modules/**'
+      - 'scripts/test-guru600.sh'
+      - 'tools/*.py'
+      - 'tests/guru600_test.c'
+      - '.github/workflows/nxs-module.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: joakimeriksson/fm1-dock
+          ref: 2358f4f54eb515f7dc9096b0ee8c732c1b96ac8e
+          path: dock
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: MarcGoudy/guru-600
+          ref: 543ce3ab40288a94181e0e2589fb96954d56226a
+          path: guru
+          sparse-checkout: |
+            firmware/firmware/src
+          persist-credentials: false
+      - name: Exercise P600 programs, controls and note state
+        run: bash scripts/test-guru600.sh guru dock
+      - name: Cross-compile for the resident FM1 loader
+        working-directory: dock
+        run: |
+          sh tools/get_toolchain.sh
+          export JIELI_TOOLCHAIN="$HOME/.jieli/toolchain"
+          python3 tools/hbmod.py modules/guru600
+          python3 tools/hbmod.py --info build/modules/guru600.dock
+          sha256sum build/modules/guru600.dock
+      - name: Bundle module and corresponding source
+        run: |
+          mkdir -p out/source
+          cp dock/build/modules/guru600.dock out/
+          cp -r dock/modules/guru600 out/source/
+          git -C dock archive --format=tar.gz HEAD modules/lib modules/fmini modules/module.ld firmware/dock tools LICENSE LICENSING.md > out/source/dock.tar.gz
+          git -C guru archive --format=tar.gz HEAD firmware/firmware/src/eng_p600.c firmware/firmware/src/p600_bank.h LICENSE > out/source/guru.tar.gz
+          cp tools/prepare_guru.py scripts/test-guru600.sh tests/guru600_test.c out/source/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guru600-abi2-engine-test
+          path: out/
+          if-no-files-found: error
