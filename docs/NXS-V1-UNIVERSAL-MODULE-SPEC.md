@@ -28,7 +28,7 @@ JSON sidecar fields: `schema_version`, `module_id`, `display_name`, `source_pack
 7. On device, expose `SWAP` only for confirmed installed compatible modules. Distinguish `Convert`, `Install`, and `SWAP` operations and report progress/errors separately.
 
 ## Initial targets
-- FMINI-1: preserve known-good resident module and SWAP behavior; use as positive control.
+- FMINI-1: preserve the existing simplified resident module and SWAP behavior **only as a loader/switching control**. It is NOT the authentic FMINI-1 SD-card firmware, and must never be represented as a successful full conversion. The original SD-card firmware is the fidelity target.
 - GURU-600 1.9.0: analyze source availability, firmware package, linker/runtime assumptions, and module conversion feasibility; **not yet validated**.
 - SHRUB V2.70: same checks; do not conflate with SHRUB V1.38; **not yet validated**.
 
@@ -45,7 +45,10 @@ JSON sidecar fields: `schema_version`, `module_id`, `display_name`, `source_pack
 - Unknown/unsupported binaries are blocked from Convert/Install/SWAP.
 - Malformed/truncated metadata is rejected without touching installed modules.
 - Staging failures do not alter the validated library.
-- FMINI-1 remains selectable and functional.
+- Existing simplified FMINI-1 remains selectable and functional as a temporary switching test module, without being labeled an authentic conversion.
+- A candidate must match the original firmware's screen layout, graphics, visual design, menu hierarchy, control mappings, synthesis engine, factory presets, MIDI behavior, and supported features before receiving an `AUTHENTIC_VERIFIED` fidelity result. Any untested dimension is `UNKNOWN`, never a pass.
+- Module ABI/CRC validation and authentic-fidelity validation are independent gates: a valid resident module is not necessarily the original synth.
+- Collect original firmware reference captures and parameter/preset behavior on real FM1 hardware. Compare against candidate module with documented evidence and regression tests.
 - UI accurately distinguishes SD-stored, converted, installed, and running.
 - Compilation and CI are required before any device OTA publication.
 
@@ -55,3 +58,17 @@ JSON sidecar fields: `schema_version`, `module_id`, `display_name`, `source_pack
 - Available source and licensing for GURU-600 and SHRUB.
 - Whether a module can be copied into RAM for execution or must be installed to a flash slot.
 - Measured audio latency, glitch-free switching, and resource ceilings on hardware.
+
+## Authentic firmware fidelity gate (added)
+A successful technical conversion must retain the original synthesizer's complete visual and functional identity. Generic NEXUS UI replacements, approximated oscillators, reduced preset banks, or remapped controls do **not** qualify. Evaluate separately:
+
+| Dimension | Evidence required | Default |
+| --- | --- | --- |
+| Screen/layout/design | Original and converted FM1 screen captures at matching pages/states | UNKNOWN |
+| Navigation/controls | Menu graph, knob assignments, parameter ranges, interactions | UNKNOWN |
+| Sound engine/effects | Source/runtime equivalence or repeatable A/B audio and behavior tests | UNKNOWN |
+| Presets/state | Original bank count, patch names, saved parameters, recall behavior | UNKNOWN |
+| MIDI/sequencer/features | Feature-by-feature tests on FM1 hardware | UNKNOWN |
+| Loader compatibility | Verified NEXUS OS ABI, memory limits, real-time switching | UNKNOWN |
+
+`AUTHENTIC_VERIFIED` is a **separate fidelity verdict**, not a replacement for module state. Only when all dimensions are evidenced and passing can the UI label a module as an authentic conversion. Unknown or failing dimensions block that label and production release. Do not assume bit-perfect audio equivalence when it has not been measured.
